@@ -242,6 +242,11 @@ ok(
     const one = swish(48000, 0.5, rnd);
     if (energy(one, 0.2, 0.6) < 4 * energy(one, 0.8, 1)) broken++;
   }
+  // 잘게 끊기면 타자기처럼 들린다: 20ms마다 잰 크기가 이웃과 얼마나 다른지 본다
+  const loud = [];
+  for (let i = 0; i + 960 <= brush.length; i += 960) loud.push(Math.sqrt(brush.subarray(i, i + 960).reduce((m, v) => m + v * v, 0) / 960));
+  const jump = loud.slice(1).reduce((m, v, i) => m + Math.abs(v - loud[i]), 0) / loud.reduce((m, v) => m + v, 0);
+  ok('그리는 붓 소리가 잘게 끊기지 않음', jump < 0.16 && Math.min(...loud) > 0.4 * middle(loud), `이웃 차이 ${jump.toFixed(3)}`);
   ok(
     '붓는 소리와 붓질에 잘못된 값이 없음',
     !broken && loudest < 0.95 && brush.every(Number.isFinite) && peak(brush) < 0.95 && Math.abs(brush[0] - brush[brush.length - 1]) < 0.1,

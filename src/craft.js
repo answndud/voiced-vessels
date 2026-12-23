@@ -67,26 +67,22 @@ export function swish(rate, seconds, rnd) {
   return out;
 }
 
-// 그림 그리는 가는 붓: 부드러운 털끝이 하나씩 스치는 작은 소리를 촘촘히 겹쳐 사근사근하게. 끝과 처음이 이어진다
+// 그림 그리는 부드러운 붓: 알갱이나 박자 없이 한 결로 이어지는 소리가 아주 천천히 부풀었다 잦아든다.
+// 같은 잡음을 두 바퀴 걸러 두 번째 바퀴만 쓰므로 끝과 처음이 저절로 이어진다
 export function whisper(rate, seconds, rnd) {
   const n = Math.round(rate * seconds),
+    raw = Float32Array.from({ length: n }, () => rnd() * 2 - 1),
     out = new Float32Array(n);
-  for (let k = Math.round(seconds * 170); k--;) {
-    const from = Math.floor(rnd() * n),
-      m = Math.round(rate * (0.012 + 0.03 * rnd())),
-      // 1초에 다섯 번쯤 일렁여 '사근, 사근' 하는 결을 준다
-      sway = 0.55 + 0.45 * Math.sin((TAU * Math.round(seconds * 5) * from) / n),
-      level = (0.25 + 0.75 * rnd() ** 2) * sway,
-      soft = 0.2 + 0.16 * rnd();
-    let a = 0,
-      b = 0,
-      c = 0;
-    for (let i = 0; i < m; i++) {
-      a += (rnd() * 2 - 1 - a) * soft;
-      b += (a - b) * 0.14;
-      c += (a - b - c) * 0.4;
-      out[(from + i) % n] += c * level * Math.sin((Math.PI * i) / m) ** 2;
-    }
+  let a = 0,
+    b = 0,
+    c = 0,
+    low = 0;
+  for (let i = 0; i < n * 2; i++) {
+    a += (raw[i % n] - a) * 0.2;
+    b += (a - b) * 0.2;
+    c += (b - c) * 0.2; // 날카로운 쪽을 세 번 깎는다
+    low += (c - low) * 0.06; // 웅웅거리는 낮은 쪽을 던다
+    if (i >= n) out[i - n] = (c - low) * (1 + 0.22 * Math.sin((TAU * 3 * i) / n) + 0.12 * Math.sin((TAU * 5 * i) / n + 1));
   }
   return out;
 }

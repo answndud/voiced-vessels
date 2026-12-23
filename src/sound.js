@@ -13,7 +13,7 @@ export function createSound(ring) {
     wood = null, // 이어 붙일 수 있게 다듬은 소리
     burning = null, // 지금 타고 있는 것
     wait = 0;
-  const now = { wheel: 0, fire: 0, near: 0, brush: 0 },
+  const now = { wheel: 0, fire: 0, near: 0, brush: 0, pace: 0 },
     playing = new Set(); // 걸어 둔 소리. 빚으러 돌아가면 함께 거둔다
   function build() {
     const c = ring.open(),
@@ -133,11 +133,11 @@ export function createSound(ring) {
   function brushing() {
     if (hair) return hair;
     const c = ring.context,
-      seconds = 3.7,
+      seconds = 5.3,
       b = c.createBuffer(1, Math.round(c.sampleRate * seconds), c.sampleRate);
     b.copyToChannel(whisper(c.sampleRate, seconds, Math.random), 0);
     const s = new AudioBufferSourceNode(c, { buffer: b, loop: true }),
-      f = new BiquadFilterNode(c, { type: 'bandpass', frequency: 2600, Q: 0.4 }),
+      f = new BiquadFilterNode(c, { type: 'bandpass', frequency: 1500, Q: 0.3 }),
       g = new GainNode(c, { gain: 0 });
     s.connect(f).connect(g).connect(parts.out);
     s.start();
@@ -161,7 +161,7 @@ export function createSound(ring) {
     },
     // 그림을 그리는 붓. pace: 0~1 빠르기
     brush(pace) {
-      now.brush = Math.max(now.brush, pace);
+      now.pace = Math.max(now.pace, pace);
     },
     get burning() {
       return !!burning;
@@ -200,11 +200,13 @@ export function createSound(ring) {
       // 유약을 고를 때는 바탕 소음을 낮춰 붓는 소리와 붓질이 앞에 들리게 한다
       to(parts.air.g, (0.034 - 0.016 * now.near) * (1 - 0.6 * now.fire));
       to(parts.leaf.g, 0.012 - 0.004 * now.near);
+      // 손의 빠르기를 그대로 따르면 소리가 떨리므로 천천히 따라간다
+      now.brush += (now.pace - now.brush) * 0.5;
+      now.pace = 0;
       if (now.brush > 0.01 || hair) {
         const { g, f } = brushing();
-        to(g, 0.4 * now.brush ** 0.6, 0.09);
-        to(f, 2300 + 900 * now.brush, 0.12);
-        now.brush = now.brush < 0.02 ? 0 : now.brush * 0.45;
+        to(g, 0.36 * now.brush ** 0.8, 0.13);
+        to(f, 1300 + 500 * now.brush, 0.25);
       }
       to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire) * (1 - 0.7 * now.near));
       if (now.fire > 0.02) burn(2 * now.fire ** 0.6);
