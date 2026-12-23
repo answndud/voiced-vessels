@@ -1,12 +1,13 @@
 // 흐름과 움직임: 시작 → 빚기(목소리, 손) → 손질 → 굽기. 카메라와 흙은 언제나 이어져 움직인다.
 import * as THREE from 'three';
-import { camera, canvas, currentScale, draw, prepareLight, renderer, resize, shadeUnder, skip, small, tune } from './stage.js';
+import { camera, canvas, currentScale, draw, prepareLight, renderer, resize, resizeTo, shadeUnder, skip, small, tune } from './stage.js';
 import { createHands } from './hands.js';
 import { createTake, openMic, SHORTEST, voiceOf } from './listen.js';
 import { floorOf, rising, ROWS, SAMPLES, vessel } from './shape.js';
 import { noisePixels } from './light.js';
 import { createDust, createStudio } from './studio.js';
 import { createVessel } from './vessel.js';
+import { createPalette } from './palette.js';
 import { createPaint, glazeOf, spotOn } from './paint.js';
 
 const still = new URLSearchParams(location.search); // 검사용: ?still 이면 해상도를 바꾸지 않는다
@@ -188,6 +189,64 @@ function frame(dt, snap) {
   camera.updateMatrixWorld();
 }
 
+/* ---------- 사진 ---------- */
+// 글자 없이, 지금 보이는 면을 세로 4:5의 한가운데에 담는다
+function takePhoto() {
+  const [w, h] = small ? [1080, 1350] : [1440, 1800],
+    out = document.createElement('canvas'),
+    half = Math.tan((camera.fov / 2) * DEG),
+    broad = Math.max(...now.R) * 2;
+  [out.width, out.height] = [w, h];
+  const was = camera.position.clone(),
+    d = Math.max(cam.size / (2 * half * 0.52), (broad * 1.5) / (2 * half * (w / h))),
+    y = now.H * 0.47;
+  resizeTo(w, h);
+  camera.position.set(was.x, was.y - cam.tall * 0.47, was.z).setLength(d);
+  camera.position.y += y;
+  camera.lookAt(0, y, 0);
+  camera.setViewOffset(w, h, 0, 0.02 * h, w, h);
+  camera.updateMatrixWorld();
+  dust.material.uniforms.dot_.value = h / (2 * half);
+  draw(U, scene, d);
+  out.getContext('2d').drawImage(canvas, 0, 0);
+  resizeTo();
+  step(0.001);
+  return out;
+}
+async function savePhoto() {
+  const button = document.getElementById('photo');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    const blob = await new Promise((done, fail) =>
+        takePhoto().toBlob(b => (b ? done(b) : fail(Error('사진을 만들지 못함'))), 'image/jpeg', 0.94),
+      ),
+      t = new Date(),
+      two = v => String(v).padStart(2, '0'),
+      name = `목소리로 빚은 그릇 ${t.getFullYear()}${two(t.getMonth() + 1)}${two(t.getDate())}-${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}.jpg`,
+      file = new File([blob], name, { type: 'image/jpeg' });
+    // 휴대폰에서는 공유 창에서 사진첩에 저장하거나 바로 보낼 수 있다
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
+      try {
+        return await navigator.share({ files: [file] });
+      } catch (e) {
+        if (e.name === 'AbortError') return; // 스스로 닫았다
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+    button.textContent = '저장했어요';
+  } catch {
+    button.textContent = '저장하지 못했어요';
+  } finally {
+    button.disabled = false;
+    setTimeout(() => (button.textContent = '사진 저장'), 2200);
+  }
+}
+
 /* ---------- 돌려 보기 ---------- */
 let turning = 0.9,
   drag = null,
@@ -209,6 +268,7 @@ canvas.addEventListener('pointerdown', e => {
     if (spot) {
       turning = 0;
       stroke = [e.clientX, e.clientY];
+      document.getElementById('brushes').classList.remove('picking'); // 그리기 시작하면 도구가 돌아온다
       paint.begin(deco.ink, deco.size, deco.rub);
       paint.move(spot);
       return;
@@ -311,21 +371,31 @@ function wells(box, colors, pick) {
     box.append(b);
     return b;
   });
-  const mine = document.createElement('label'),
-    input = document.createElement('input');
+  const mine = document.createElement('button'),
+    side = box.parentElement;
+  mine.type = 'button';
   mine.className = 'mine';
-  input.type = 'color';
-  input.value = colors[1][1];
-  input.setAttribute('aria-label', '직접 고르기');
-  mine.append(document.createElement('i'), input);
-  input.oninput = () => {
-    mine.style.setProperty('--c', input.value);
+  mine.innerHTML = '<i></i>';
+  mine.setAttribute('aria-label', '직접 고르기');
+  const palette = createPalette(hex => {
+    mine.style.setProperty('--c', hex);
     mine.classList.add('set');
     press(all, mine);
-    pick(input.value);
+    pick(hex);
+  });
+  const open = on => {
+    side.classList.toggle('picking', on);
+    mine.setAttribute('aria-expanded', on);
   };
-  input.onclick = () => mine.classList.contains('set') && input.oninput();
+  mine.onclick = () => {
+    const on = !side.classList.contains('picking');
+    open(on);
+    if (on) palette.send();
+  };
+  for (const b of all) b.addEventListener('click', () => open(false));
+  open(false);
   box.append(mine);
+  box.after(palette.box);
   all.push(mine);
   all[0].onclick();
   return () => all[0].onclick();
@@ -528,6 +598,7 @@ $('adorn').onclick = () => {
   enter('deco');
 };
 $('adorned').onclick = () => enter('fired');
+$('photo').onclick = savePhoto;
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && phase === 'deco') return enter('fired'); // 그림을 잃지 않게 한 걸음만 돌아간다
   if (e.key === 'Escape' && phase !== 'start') return renew();

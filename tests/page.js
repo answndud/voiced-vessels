@@ -180,6 +180,16 @@ async function layout(width, height) {
   await look('꾸미기 색');
   await page.click('.tabs button:last-child');
   await look('꾸미기 그림');
+  await page.click('#brushes .mine');
+  await look('팔레트');
+  ok(
+    `${size} 팔레트: 화면 안에 있음`,
+    await page.evaluate(() => {
+      const b = document.querySelector('#brushes .palette').getBoundingClientRect(),
+        end = document.getElementById('adorned').getBoundingClientRect();
+      return b.left >= 0 && b.right <= innerWidth && b.bottom <= end.top + 1;
+    }),
+  );
   ok(`${size}: 밖으로 나가는 요청 없음`, !page.outside.length, page.outside.join());
   await page.close();
 }
@@ -417,15 +427,52 @@ async function adorn() {
   await page.click('#glazes button[aria-label=진사]');
   await settle();
   const red = await seen(here);
-  await page.fill('#glazes input', '#7a3fa0');
+  // 모든 색 단추가 실제로 눌리는지: 화면의 그 자리에 다른 것이 덮여 있지 않아야 한다
+  const covered = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.shown .desk button')]
+        .filter(b => b.checkVisibility({ visibilityProperty: true }))
+        .filter(b => {
+          const q = b.getBoundingClientRect();
+          return !b.contains(document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2));
+        })
+        .map(b => b.getAttribute('aria-label') || b.textContent),
+    );
+  const blocked = await covered();
+  await page.click('#glazes .mine');
+  const field = await page.locator('#glazes .field').boundingBox();
+  ok('무지개 단추를 누르면 팔레트가 화면 안에 열림', field && field.x > 0 && field.x + field.width < 900 && field.y + field.height < 600);
+  await page.mouse.click(field.x + field.width * 0.77, field.y + field.height * 0.62);
   await settle();
-  const own = await seen(here);
+  const own = await seen(here),
+    foot = await seen(await at(0.035, 0).then(([x, y]) => [x, y + 4]));
+  ok('유약이 바닥 끝까지 입혀짐', foot[2] > foot[1] * 1.25, `${foot}`);
   ok('고른 유약 색이 그릇에 나타남', red[0] > red[1] * 1.5 && apart(red, celadon) > 40, `${celadon} → ${red}`);
   ok('직접 고른 색도 나타남', own[2] > own[1] * 1.25 && own[0] > own[1] * 1.1, `${own}`);
   await page.click('#glazes button[aria-label=백자]');
   await settle();
   const white = await seen(here);
+  ok(
+    '다른 색을 누르면 팔레트가 닫힘',
+    await page
+      .locator('#glazes .field')
+      .waitFor({ state: 'hidden', timeout: 2000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
   await page.click('.tabs button:last-child');
+  blocked.push(...(await covered()));
+  ok('색과 도구 단추가 모두 가려지지 않고 눌림', !blocked.length, blocked.join());
+  // 그림 색도 팔레트에서 고른다
+  await page.click('#brushes .mine');
+  await page.waitForTimeout(400);
+  const inks = await page.locator('#brushes .field').boundingBox();
+  await page.mouse.click(inks.x + inks.width * 0.34, inks.y + inks.height * 0.5);
+  const green = await page.evaluate('app.deco.ink');
+  ok('그림 색을 팔레트에서 고름', green[1] > green[0] * 1.5 && green[1] > green[2] * 1.5, green.map(v => v.toFixed(2)).join());
+  await page.click('#brushes button[aria-label=먹]');
   await drag(await at(0.3, -30), await at(0.3, 30));
   await settle();
   const drawn = await seen(here);
@@ -468,6 +515,29 @@ async function adorn() {
   await page.keyboard.press('Escape');
   await settle();
   ok('Esc는 그림을 둔 채 구운 그릇으로 돌아감', await page.evaluate("app.state().phase === 'fired' && app.paint.strokes.length === 1"));
+  // 사진 저장: 글자 없는 그릇 사진 한 장이 내려받아지고, 화면은 원래대로
+  const size = await page.evaluate('[app.renderer.domElement.width, app.scale()].join()');
+  const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('#photo')]);
+  const bytes = await readFile(await saved.path());
+  const photo = await page.evaluate(async data => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${data}`;
+    await image.decode();
+    const c = new OffscreenCanvas(3, 3).getContext('2d');
+    c.drawImage(image, 0, 0, 3, 3);
+    const d = c.getImageData(0, 0, 3, 3).data;
+    return {
+      w: image.width,
+      h: image.height,
+      spread: Math.max(...d.filter((_, i) => i % 4 < 3)) - Math.min(...d.filter((_, i) => i % 4 < 3)),
+    };
+  }, bytes.toString('base64'));
+  ok(
+    '사진 저장으로 세로 사진이 내려받아짐',
+    /\.jpg$/.test(saved.suggestedFilename()) && photo.h === photo.w * 1.25 && photo.w >= 1080 && photo.spread > 40,
+    `${saved.suggestedFilename()} ${photo.w}×${photo.h} ${(bytes.length / 1024) | 0}KB`,
+  );
+  ok('사진을 찍은 뒤 화면 크기가 그대로', (await page.evaluate('[app.renderer.domElement.width, app.scale()].join()')) === size);
   await page.click('#anew');
   await settle();
   ok('새로 빚으면 그림과 색이 처음으로 돌아감', await page.evaluate('app.paint.strokes.length === 0 && app.deco.glaze.warm === 1'));

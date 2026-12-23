@@ -1,6 +1,6 @@
 // 그릇 그리기. 옆모습(shape.js)을 자료 텍스처로 올리면 셰이더가 돌려서 펼친다. 젖은 흙과 구운 청자는 같은 물건의 두 상태다.
 import * as THREE from 'three';
-import { FOOT, openness, POINTS, PARTS, section, walls } from './shape.js';
+import { openness, POINTS, PARTS, section, walls } from './shape.js';
 import { LIGHT, ROOM } from './light.js';
 
 const INNER = PARTS.foot + PARTS.outer + (PARTS.lip >> 1);
@@ -62,7 +62,7 @@ export function createVessel(U, small) {
       // 그래픽 칩의 보간은 256단계뿐이라 비친 창문이 톱니처럼 뜯긴다. 완만한 굴곡은 직접 잇는다
       vec2 exact(vec2 p){ vec2 q=p*256.-.5,i=floor(q),f=q-i; f=f*f*f*(f*(f*6.-15.)+10.); ivec2 a=ivec2(i)&255,b=(a+1)&255;
         return mix(mix(texelFetch(tNoise,a,0).rg,texelFetch(tNoise,ivec2(b.x,a.y),0).rg,f.x),mix(texelFetch(tNoise,ivec2(a.x,b.y),0).rg,texelFetch(tNoise,b,0).rg,f.x),f.y); }
-      vec2 st; float wetK,glazeK,inside,breath,ringFade,edgeY;
+      vec2 st; float wetK,glazeK,inside,breath,ringFade;
       vec2 way; // 이 자리의 자국이 휜 정도와 깊이. 천천히 변하므로 한 번만 읽는다
       float rings(vec2 q){ // 손가락이 지나간 나선 자국. q: (둘레 0~1, 벽을 따라 잰 길이 cm)
         float t=(q.y+way.x)/1.05-q.x; float w=.5+.5*sin(t*2.*PI); return (w*w*(3.-2.*w))*way.y; }
@@ -81,15 +81,13 @@ export function createVessel(U, small) {
         float s=vA.x,h=vA.y,u=vTh/(2.*PI); breath=vA.w; inside=vB.w; float ao=vB.x,pool=vB.y; st=vec2(u,s);
         vec4 big=fine(vec2(u*2.,s*.017+.1)), mid=fine(vec2(u*4.,s*.06+.3)); if(inside>.5){ float k=smoothstep(1.,5.,length(vP.xz)); big=mix(vec4(.5),big,k); mid=mix(vec4(.5),mid,k); }
         float f=vB.z+(big.r-.5)*.34*vB.z*(1.-vB.z)*4.;
-        wetK=1.-smoothstep(.02,.38,f); float bake=smoothstep(.42,.9,f);
-        // 유약이 멈춘 자리: 굽 위에서 고르지 않게 끝난다
-        edgeY=${(FOOT + 0.25).toFixed(2)}+(big.r-.5)*1.7+(mid.g-.5)*.5; float below=inside>.5?1.:smoothstep(-.03,.05,vP.y-edgeY); glazeK=bake*below;
+        wetK=1.-smoothstep(.02,.38,f);
+        glazeK=smoothstep(.42,.9,f); // 유약은 바닥 끝까지 입힌다
         float px=length(vec2(dFdx(s),dFdy(s))); ringFade=smoothstep(.09,.02,px);
         // 표면의 결로 법선을 기울인다
         vec3 T=normalize(vec3(-vP.z,0.,vP.x)+1e-5), B=cross(T,n0); float r=max(length(vP.xz),.6), e=max(mix(.035,.06,glazeK),px*.9), eu=e/(2.*PI*r);
         way=vec2((exact(vec2(u,s*.045)).r-.5)*2.6,smoothstep(.30,.72,exact(vec2(u*2.,s*.021+.4)).g)); float ring0=rings(st), h0=relief(st), du=(relief(st+vec2(eu,0.))-h0)/e, dv=(relief(st+vec2(0.,e))-h0)/e; float lipK=smoothstep(.985,1.,h)*(1.-inside);
         float calm=(1.-.75*smoothstep(.97,1.,h))*smoothstep(-.05,.35,dot(n0,V))*mix(1.,smoothstep(.4,4.,r),inside); vec3 n=normalize(n0-(T*du+(dot(B,vec3(0.,1.,0.))>0.==(inside<.5)?B:-B)*dv)*calm);
-        float bead=0.; if(inside<.5){ float d=(vP.y-edgeY); bead=exp(-pow((d-.12)/.13,2.))*bake; n=normalize(n+vec3(0.,1.,0.)*(smoothstep(-.03,.03,d)*smoothstep(.13,.02,d)*-.9+0.)*bake); }
 
         // 빛
         bool hollow=inside>.5||vA.y>.999; float nv=saturate1(dot(n,V)); vec3 nS=normalize(mix(n,n0,.55*glazeK));
@@ -101,12 +99,10 @@ export function createVessel(U, small) {
         // 흙
         vec3 clay=vec3(.3); if(glazeK<.995){ float slipT=saturate1(big.g*.6+mid.r*.5+ring0*.18-.08); vec3 wetC=mix(vec3(.150,.124,.105),vec3(.250,.210,.180),slipT), dryC=mix(vec3(.47,.405,.34),vec3(.58,.51,.43),slipT);
         clay=mix(dryC,wetC,wetK); clay*=.9+.2*fine(vec2(u*9.,s*.25)).b;
-        // 구운 맨흙: 유약 가장자리가 불에 그을려 붉다
-        vec3 bare=mix(vec3(.36,.225,.135),vec3(.47,.33,.215),mid.r); bare=mix(bare,vec3(.40,.155,.055),.75*exp(-pow((edgeY-vP.y)/.16,2.))); bare*=.85+.3*fine(vec2(u*14.,s*.5)).b;
-        clay=mix(clay,bare,bake); }
+        }
         vec3 glaze=vec3(.3); if(glazeK>.005){
         // 유약 두께: 테두리와 튀어나온 곳은 얇고, 오목한 곳과 아래쪽은 고인다
-        float groove=1.-ring0; float d=1.02+.75*max(pool,0.)*1.2+.45*min(pool,0.)*(1.-lipK)+(groove-.55)*.30+(big.r-.5)*.55+.42*smoothstep(.45,.02,h)*(1.-inside)+bead*1.5;
+        float groove=1.-ring0; float d=1.02+.75*max(pool,0.)*1.2+.45*min(pool,0.)*(1.-lipK)+(groove-.55)*.30+(big.r-.5)*.55+.42*smoothstep(.45,.02,h)*(1.-inside);
         d*=mix(1.,.16,smoothstep(.972,1.,h)); d=mix(d,1.25+.9*smoothstep(.35,.0,h),inside*(1.-smoothstep(.93,1.,h))); d=max(.05,d);
         float slant=1.+.35*(1.-nv); vec3 body=mix(vec3(.66,.64,.585),vec3(.60,.52,.42),smoothstep(.45,.1,d));
         glaze=body*base*exp(-absorb*d*slant);
@@ -127,7 +123,7 @@ export function createVessel(U, small) {
 
         // 겉에서 비치는 빛
         vec3 Rr=reflect(-V,n); if(dot(Rr,n0)<0.) Rr=normalize(Rr-n0*dot(Rr,n0)*1.1);
-        float film=wetK*(.30+.70*smoothstep(.40,.62,big.r*.5+mid.g*.5)); float rough=mix(mix(.78,mix(.42,.20,film),wetK),.045+.05*mid.b*mid.r,glazeK); rough=mix(rough,.6,bake*(1.-below));
+        float film=wetK*(.30+.70*smoothstep(.40,.62,big.r*.5+mid.g*.5)); float rough=mix(mix(.78,mix(.42,.20,film),wetK),.045+.05*mid.b*mid.r,glazeK);
         float F0=mix(mix(.03,.034,wetK),.046,glazeK), F=F0+(1.-F0)*pow(1.-nv,5.)*(1.-rough*.9); float lod=rough*6.6+wetK*1.3+log2(1.+px*1.5);
         vec3 env=mirror(vP,Rr,lod); float clear=potClear(vP+n0*.05,Rr,.05+rough*.9,.25,inside>.5,inside>.5?9:6);
         if(Rr.y<0.){ float t=-vP.y/Rr.y; vec2 q=vP.xz+Rr.xz*t; float near=smoothstep(uRmax*1.9,uRmax*.7,length(q)); env*=1.-.55*near; } // 그릇이 물레에 드리운 그늘도 비친다

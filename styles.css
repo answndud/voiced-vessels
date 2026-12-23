@@ -233,18 +233,99 @@ p {
     0 0 0 2px #f3eadb,
     0 0 0 3.5px #221910;
 }
-.wells input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
+/* 팔레트는 도구가 있던 자리에 열린다 */
+.desk > div {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+}
+.rest,
+.palette {
+  grid-area: 2/1;
+  transition:
+    opacity 0.3s,
+    visibility 0.3s;
+}
+.palette,
+.picking .rest {
   opacity: 0;
-  cursor: pointer;
+  visibility: hidden;
+}
+.picking .palette {
+  opacity: 1;
+  visibility: inherit;
+}
+.palette {
+  width: 290px;
   pointer-events: auto;
 }
-.wells .mine:focus-within {
+.field {
+  position: relative;
+  height: 58px;
+  margin-top: 4px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.field canvas {
+  position: static;
+  opacity: 1;
+  border-radius: 6px;
+  cursor: inherit;
+  box-shadow: 0 0 0 1px #0003;
+}
+.field i {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px #fff,
+    0 0 0 3px #0008;
+}
+.field:focus-visible {
   outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.palette input {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.palette input::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--from), var(--to));
+  box-shadow: 0 0 0 1px #0003;
+}
+.palette input::-moz-range-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--from), var(--to));
+  box-shadow: 0 0 0 1px #0003;
+}
+.palette input::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #0008;
+}
+.palette input::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px #0008;
 }
 .tools {
   gap: 12px;

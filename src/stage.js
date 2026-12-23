@@ -201,6 +201,20 @@ export function resize() {
   scale = scale ? Math.min(scale, top()) : top();
   apply();
 }
+// 사진을 찍는 동안만 크기를 바꾼다. 인자 없이 부르면 원래대로
+let kept = 0;
+export function resizeTo(w, h) {
+  if (!w) {
+    scale = kept;
+    return resize();
+  }
+  kept = scale;
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  camera.aspect = aspect.value = w / h;
+  scale = 1;
+  apply();
+}
 // 24장마다 가운뎃값으로 속도를 본다. 느릴수록 크게 낮추고, 탭을 떠난 구간(400ms 이상)만 세지 않는다
 export function tune(ms) {
   if (ms > 400) return;
