@@ -431,7 +431,7 @@ async function adorn() {
   const covered = () =>
     page.evaluate(() =>
       [...document.querySelectorAll('.shown .desk button')]
-        .filter(b => b.checkVisibility({ visibilityProperty: true }))
+        .filter(b => !b.closest('[inert]'))
         .filter(b => {
           const q = b.getBoundingClientRect();
           return !b.contains(document.elementFromPoint((q.left + q.right) / 2, (q.top + q.bottom) / 2));
@@ -447,7 +447,7 @@ async function adorn() {
   const own = await seen(here),
     foot = await seen(await at(0.035, 0).then(([x, y]) => [x, y + 4]));
   ok('유약이 바닥 끝까지 입혀짐', foot[2] > foot[1] * 1.25, `${foot}`);
-  ok('고른 유약 색이 그릇에 나타남', red[0] > red[1] * 1.5 && apart(red, celadon) > 40, `${celadon} → ${red}`);
+  ok('고른 유약 색이 그릇에 나타남', red[0] - red[1] > celadon[0] - celadon[1] + 25 && apart(red, celadon) > 40, `${celadon} → ${red}`);
   ok('직접 고른 색도 나타남', own[2] > own[1] * 1.25 && own[0] > own[1] * 1.1, `${own}`);
   await page.click('#glazes button[aria-label=백자]');
   await settle();
@@ -463,6 +463,7 @@ async function adorn() {
       ),
   );
   await page.click('.tabs button:last-child');
+  await page.waitForTimeout(100);
   blocked.push(...(await covered()));
   ok('색과 도구 단추가 모두 가려지지 않고 눌림', !blocked.length, blocked.join());
   // 그림 색도 팔레트에서 고른다
@@ -475,6 +476,7 @@ async function adorn() {
   await page.click('#brushes button[aria-label=먹]');
   await drag(await at(0.3, -30), await at(0.3, 30));
   await settle();
+  let now;
   const drawn = await seen(here);
   ok('그릇 위를 끌면 그 자리에 그려짐', apart(drawn, white) > 60, `${white} → ${drawn}`);
   // 바깥을 끌면 그림도 함께 돈다
@@ -492,13 +494,15 @@ async function adorn() {
   await page.click('#rub');
   await drag(await at(0.3, -34), await at(0.3, 34));
   await settle();
-  ok('지우개로 지워짐', apart(await seen(here), white) < 20);
+  now = await seen(here);
+  ok('지우개로 지워짐', apart(now, white) < 20, `${white} → ${now}`);
   await page.click('#undo');
   await settle();
   ok('되돌리면 지운 그림이 돌아옴', apart(await seen(here), drawn) < 20);
   await page.click('#clear');
   await settle();
-  ok('비우면 모두 사라짐', apart(await seen(here), white) < 20);
+  now = await seen(here);
+  ok('비우면 모두 사라짐', apart(now, white) < 20, `${white} → ${now}`);
   // 이음매를 넘는 선: 어느 쪽에서 보아도 이어져 있다
   await page.evaluate(() => (app.U.spin.value = Math.PI / 2 - 0.35));
   await settle();
@@ -541,6 +545,98 @@ async function adorn() {
   await page.click('#anew');
   await settle();
   ok('새로 빚으면 그림과 색이 처음으로 돌아감', await page.evaluate('app.paint.strokes.length === 0 && app.deco.glaze.warm === 1'));
+  await page.close();
+}
+
+// 굴곡이 급한 그릇에서도 누른 자리에만 그려진다. 보이는 겉면을 촘촘히 화면에 찍어 본 것과 견준다
+async function brush() {
+  const page = await open('?still&fired&shape=0', 700, 700);
+  const got = await page.evaluate(async () => {
+    const { vessel, CELLS } = await import('./src/shape.js');
+    let hit = 0,
+      wrong = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      let x = seed * 7919;
+      const rnd = () => (x = (x * 48271) % 2147483647) / 2147483647,
+        loud = [];
+      for (let i = 0, q = 0.5; i < CELLS; i++) loud.push((q = i % 5 ? q : rnd()));
+      const flat = v => Array(CELLS).fill(v);
+      Object.assign(app.shapes[0], vessel({ seconds: 3 + rnd() * 8, loud, pitch: flat(55), breath: flat(0.05), wobble: flat(0), marks: [], seed, free: true })); // prettier-ignore
+      app.become(0);
+      app.bake(true);
+      app.step(6);
+      const c = app.pot.mesh.contour,
+        [l0, l1, l2, l3] = app.pot.mesh.lean,
+        eye = app.camera.position,
+        v = eye.clone(),
+        seen = new Map(); // 화면 4px 칸마다 가장 가까운 겉면의 높이
+      for (let i = 1; i < c.r.length; i++)
+        for (let f = 0; f < 1; f += 0.25)
+          for (let a = 0; a < 6.283; a += 0.012) {
+            // vessel.js의 셰이더와 같은 일그러짐과 기울기
+            const h = c.h[i - 1] + (c.h[i] - c.h[i - 1]) * f,
+              g = Math.min(1, h / 0.3),
+              r =
+                (c.r[i - 1] + (c.r[i] - c.r[i - 1]) * f) *
+                (1 + g * g * (3 - 2 * g) * (l0 * Math.cos(2 * a + l1) + l2 * Math.cos(3 * a + l3))),
+              y = c.y[i - 1] + (c.y[i] - c.y[i - 1]) * f + h * h * (0.1 + 9 * Math.max(0, l0 - 0.007)) * Math.cos(a + l1);
+            v.set(r * Math.cos(a), y, r * Math.sin(a));
+            const far = v.distanceTo(eye);
+            v.project(app.camera);
+            const key = `${Math.floor(((v.x + 1) * innerWidth) / 8)},${Math.floor(((1 - v.y) * innerHeight) / 8)}`;
+            if (!seen.has(key) || seen.get(key)[0] > far) seen.set(key, [far, c.s[i] / app.U.uLen.value]);
+          }
+      for (const [key, [, at]] of seen) {
+        const [kx, ky] = key.split(',').map(Number);
+        if ((kx * 7 + ky * 13) % 11) continue;
+        // 윤곽에 걸친 칸은 앞뒤 벽이 섞이므로 뺀다
+        const around = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([i, j]) => seen.get(`${kx + i},${ky + j}`)); // prettier-ignore
+        if (around.some(n => !n || Math.abs(n[1] - at) > 0.05)) continue;
+        const s = app.spotOn(kx * 4 + 2, ky * 4 + 2);
+        hit++;
+        if (!s || Math.abs(s.v - at) * app.U.uLen.value > 2.2) wrong++;
+      }
+    }
+    return { hit, wrong };
+  });
+  ok('굴곡이 급한 그릇에서도 누른 자리에만 그려짐', got.hit > 500 && got.wrong < got.hit * 0.01, `${got.hit}곳 중 어긋난 곳 ${got.wrong}`);
+  // 확대한 채 꾸미기를 마쳐도 단추가 남아 있고, Esc로 그림을 잃지 않는다
+  await page.click('#adorn');
+  await page.evaluate(() => ((app.cam.toZoom = 1.9), app.step(2)));
+  await page.click('#adorned');
+  await page.evaluate(() => app.step(3));
+  ok('확대한 채 꾸미기를 마쳐도 단추가 보임', await page.locator('#photo').waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false)); // prettier-ignore
+  await page.keyboard.press('Escape');
+  ok('구운 뒤 Esc를 눌러도 그릇이 남음', await page.evaluate(PHASE('fired')));
+  await page.evaluate(() => app.step(3));
+  ok('가만히 볼 때는 적게 그림', await page.evaluate('app.quiet()'));
+  // 잠깐 느려져 흐려진 화면은 여유가 생기면 다시 또렷해진다
+  const sizes = await page.evaluate(() => {
+    const run = (ms, n) => (Array.from({ length: n }, () => app.tune(ms)), app.scale());
+    return [app.scale(), run(40, 72), run(16.7, 24 * 60)];
+  });
+  ok(
+    '느리면 해상도를 낮추고, 여유가 생기면 되돌림',
+    sizes[1] < sizes[0] * 0.8 && Math.abs(sizes[2] - sizes[0]) < 0.001,
+    sizes.map(v => v.toFixed(2)).join(' → '),
+  );
+  // 끝내기를 두 번 눌러도 탈이 없다
+  await page.click('#anew');
+  await page.waitForTimeout(700);
+  await page.click('#touch');
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction("!document.getElementById('finish').classList.contains('away')", null, { timeout: 8000 });
+  await page.keyboard.up('ArrowUp');
+  let broken = '';
+  page.on('pageerror', e => (broken = e.message));
+  await page.evaluate(() => {
+    const b = document.getElementById('finish');
+    b.click();
+    b.click();
+    app.finish();
+  });
+  await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
+  ok('끝내기를 두 번 눌러도 오류가 없음', !broken, broken);
   await page.close();
 }
 
@@ -625,7 +721,8 @@ async function trouble() {
 const guard = f => f.catch(e => ok(e.message.split('\n')[0], false));
 await Promise.all([guard(layout(1440, 900)), guard(layout(390, 844)), guard(layout(375, 667))]);
 await Promise.all([guard(byVoice()), guard(byHand())]);
-await Promise.all([guard(waiting()), guard(trouble()), guard(freedom()), guard(adorn())]);
+await Promise.all([guard(waiting()), guard(trouble()), guard(freedom())]);
+await Promise.all([guard(adorn()), guard(brush())]);
 await guard(delay()); // 시간을 재는 것은 혼자
 await browser.close();
 server.close();

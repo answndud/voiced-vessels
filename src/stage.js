@@ -156,8 +156,11 @@ const finalMat = full(
   // AgX(Troy Sobotka)의 곡선을 다항식으로 옮긴 것. 밝은 곳이 사진처럼 부드럽게 색을 잃는다
   vec3 agx(vec3 c){ const mat3 A=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104); const mat3 Z=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
     c=A*c; c=clamp((log2(max(c,1e-6))+12.47393)/(4.026069+12.47393),0.,1.); vec3 x2=c*c,x4=x2*x2; c=15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232; float l=dot(c,vec3(.2126,.7152,.0722)); c=pow(max(c,0.),vec3(1.62)); l=pow(max(l,0.),1.62); c=l+(c-l)*1.22; return clamp(Z*c,0.,1.); }
-  void main(){ vec3 c=texture(t,vUv).rgb; vec3 lo=(texture(t,vUv+vec2(texel.x,0.)).rgb+texture(t,vUv-vec2(texel.x,0.)).rgb+texture(t,vUv+vec2(0.,texel.y)).rgb+texture(t,vUv-vec2(0.,texel.y)).rgb)*.25; c=max(vec3(0.),c+clamp((c-lo)*.45,-.10*lo,.10*lo));
-    vec4 b=texture(tBlur,vUv); c=mix(c,b.rgb,smoothstep(.0004,.0022,b.a));
+  void main(){ vec3 c=texture(t,vUv).rgb; vec3 lo=(texture(t,vUv+vec2(texel.x,0.)).rgb+texture(t,vUv-vec2(texel.x,0.)).rgb+texture(t,vUv+vec2(0.,texel.y)).rgb+texture(t,vUv-vec2(0.,texel.y)).rgb)*.25; c=max(vec3(0.),c+clamp((c-lo)*.45,-.10*min(lo,c),.10*min(lo,c*2.)));
+    vec4 b=texture(tBlur,vUv);
+    // 흐린 배경은 절반 크기라 경계가 거칠다. 또렷한 물건의 윤곽은 원래 크기의 거리로 지킨다
+    float own=min(coc(far(vUv)),min(min(coc(far(vUv+vec2(texel.x,0.))),coc(far(vUv-vec2(texel.x,0.)))),min(coc(far(vUv+vec2(0.,texel.y))),coc(far(vUv-vec2(0.,texel.y))))));
+    c=mix(c,b.rgb,smoothstep(.0004,.0022,min(b.a,own)));
     vec3 glow=textureLod(tHalf,vUv,3.).rgb*.3+textureLod(tHalf,vUv,4.5).rgb*.4+textureLod(tHalf,vUv,6.).rgb*.3; c=mix(c,glow,.055);
     vec2 o=texel*6.; float a=(texture(tAir,vUv+o).r+texture(tAir,vUv-o).r+texture(tAir,vUv+vec2(o.x,-o.y)).r+texture(tAir,vUv+vec2(-o.x,o.y)).r)*.25; c+=vec3(1.,.86,.66)*a*haze;
     vec2 d=vUv-.5; d.x*=mix(1.,aspect,.5); c*=1.-smoothstep(.3,1.15,length(d))*.42;
@@ -183,7 +186,9 @@ export function draw(U, scene, distance) {
 /* ---------- 해상도: 예산 안에서 그리고, 느리면 스스로 낮춘다 ---------- */
 const BUDGET = small ? 560e3 : 1350e3;
 let scale = 0,
-  pace = [];
+  pace = [],
+  calm = 0, // 여유가 이어진 횟수
+  patience = 4; // 다시 올려 보기까지 기다리는 횟수
 const top = () => Math.min(1, Math.sqrt(BUDGET / (canvas.width * canvas.height)));
 function apply() {
   const W = Math.round(canvas.width * scale),
@@ -226,6 +231,16 @@ export function tune(ms) {
   if (usual > 18.5 && scale > floor) {
     scale = Math.max(floor, scale * Math.max(0.65, Math.min(0.92, Math.sqrt(16 / usual))));
     apply();
-  }
+    // 올렸다가 곧 느려졌다면 다음에는 더 오래 기다린다
+    if (calm < 0) patience = Math.min(64, patience * 2);
+    calm = 0;
+  } else if (usual < 17.6 && scale < top()) {
+    // 잠깐 바빴던 것뿐이면 다시 또렷하게 돌아간다
+    if (++calm >= patience) {
+      scale = Math.min(top(), scale * 1.12);
+      apply();
+      calm = -4;
+    }
+  } else calm = 0;
 }
 export const currentScale = () => scale;

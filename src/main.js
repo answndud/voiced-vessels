@@ -268,7 +268,7 @@ canvas.addEventListener('pointerdown', e => {
     if (spot) {
       turning = 0;
       stroke = [e.clientX, e.clientY];
-      document.getElementById('brushes').classList.remove('picking'); // 그리기 시작하면 도구가 돌아온다
+      document.getElementById('brushes').shut(); // 그리기 시작하면 도구가 돌아온다
       paint.begin(deco.ink, deco.size, deco.rub);
       paint.move(spot);
       return;
@@ -385,8 +385,12 @@ function wells(box, colors, pick) {
   });
   const open = on => {
     side.classList.toggle('picking', on);
+    palette.box.inert = !on;
+    const tools = side.querySelector('.rest');
+    if (tools) tools.inert = on;
     mine.setAttribute('aria-expanded', on);
   };
+  side.shut = () => open(false);
   mine.onclick = () => {
     const on = !side.classList.contains('picking');
     open(on);
@@ -420,8 +424,11 @@ tabs.forEach((b, i) => {
   b.onclick = () => {
     press(tabs, b);
     deco.drawing = i === 1;
-    document.getElementById('glazes').classList.toggle('away', i === 1);
-    document.getElementById('brushes').classList.toggle('away', i === 0);
+    ['glazes', 'brushes'].forEach((id, k) => {
+      const box = document.getElementById(id);
+      box.classList.toggle('away', i !== k);
+      box.inert = i !== k;
+    });
     document.body.classList.toggle('drawing', deco.drawing);
   };
 });
@@ -454,7 +461,11 @@ function enter(next) {
   phase = next;
   waited = 0;
   main.dataset.phase = next;
-  for (const box of main.children) box.classList.toggle('shown', box.dataset.for.split(' ').includes(next));
+  for (const box of main.children) {
+    const on = box.dataset.for.split(' ').includes(next);
+    box.classList.toggle('shown', on);
+    box.inert = !on; // 사라지는 중인 단추가 한 번 더 눌리지 않게 한다
+  }
   document.body.classList.toggle('shaping', next === 'hands');
   document.body.classList.toggle('drawing', next === 'deco' && deco.drawing);
   canvas.setAttribute(
@@ -526,6 +537,7 @@ function shapeByHand(first) {
 }
 // 빚기를 마치고 손질로. 너무 짧으면 처음 흙덩이로
 function finish() {
+  if (phase !== 'listen' && phase !== 'hands') return;
   const t = phase === 'listen' ? take.seconds : hands.seconds;
   if (t < SHORTEST) return phase === 'listen' && !document.hidden ? undefined : renew();
   grown =
@@ -597,10 +609,15 @@ $('adorn').onclick = () => {
   cam.toZoom = 1;
   enter('deco');
 };
-$('adorned').onclick = () => enter('fired');
+// 다가간 채로 나오면 단추가 숨으므로 제자리로 물러난다
+function adorned() {
+  cam.toZoom = 1;
+  enter('fired');
+}
+$('adorned').onclick = adorned;
 $('photo').onclick = savePhoto;
 addEventListener('keydown', e => {
-  if (e.key === 'Escape' && phase === 'deco') return enter('fired'); // 그림을 잃지 않게 한 걸음만 돌아간다
+  if (e.key === 'Escape' && fired) return phase === 'deco' && adorned(); // 그림을 잃지 않게 한 걸음만 돌아간다
   if (e.key === 'Escape' && phase !== 'start') return renew();
   if (phase === 'listen' && e.key === 'Enter' && !e.repeat) return finish();
   if (phase !== 'hands') return;
@@ -647,13 +664,33 @@ scene.add(pot.mesh, studio.first, dust);
 settle(0);
 show();
 
+// 움직이는 것이 먼지와 카메라의 아주 느린 흔들림뿐인가
+const near = (a, b, gap) => Math.abs(a - b) < gap;
+const quiet = () =>
+  fired &&
+  settled &&
+  glaze === 1 &&
+  !drag &&
+  !stroke &&
+  paint.idle &&
+  near(turning, 0, 0.004) &&
+  near(cam.zoom, cam.toZoom, 0.001) &&
+  near(cam.pitch, cam.toPitch, 0.02) &&
+  near(cam.px, cam.toX, 0.01) &&
+  near(cam.py, cam.toY, 0.01) &&
+  near(cam.room, phase === 'deco' ? 1 : 0, 0.004) &&
+  ['x', 'y', 'z'].every((k, i) => near(U.absorb.value[k], deco.glaze.absorb[i], 0.004) && near(U.base.value[k], deco.glaze.base[i], 0.004));
+
 let last = 0;
 function tick(t) {
   requestAnimationFrame(tick);
-  const ms = t - last;
+  const ms = t - last,
+    rest = quiet();
+  // 초당 120장 화면에서도 60장만, 다 구운 그릇을 가만히 볼 때는 30장만 그려 배터리와 열을 아낀다
+  if (ms < (rest ? 30 : 10.5)) return;
   last = t;
   if (ms > 400 || document.hidden) return;
-  if (!still.has('still')) tune(ms);
+  if (!still.has('still') && !rest) tune(ms);
   step(ms / 1000);
 }
 function step(sec) {
@@ -662,6 +699,7 @@ function step(sec) {
   const n = Math.max(1, Math.ceil(sec / 0.017));
   let left = n;
   tint(sec);
+  paint.flush();
   let moved = false;
   while (left--) {
     if (guide(sec / n)) follow(sec / n);
@@ -694,7 +732,7 @@ canvas.addEventListener('webglcontextlost', e => (e.preventDefault(), window.tro
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.app = {
   skip, paint, deco, spotOn: (x, y) => spotOn(x, y, camera, pot, U), pot, studio, U, cam, now, shapes, renderer, step, bake, renew, hear, finish, camera,
-  scale: currentScale,
+  scale: currentScale, tune, quiet,
   become: i => (become(shapes[i]), enter(fired ? 'fired' : 'done')),
   state: () => ({ phase, fired, glaze, hand, settled, turning, mic: mic?.track.readyState ?? null, seconds: (take || hands)?.seconds ?? null }),
 }; // prettier-ignore

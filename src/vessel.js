@@ -28,7 +28,7 @@ export function createVessel(U, small) {
   const R = ROOM;
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
-    side: THREE.DoubleSide,
+    side: THREE.FrontSide, // 닫힌 겉면이라 뒷면은 보일 일이 없다
     uniforms: Object.assign(U, {
       uLen: { value: 1 },
       tRows: { value: tRows },
@@ -125,6 +125,7 @@ export function createVessel(U, small) {
         vec3 Rr=reflect(-V,n); if(dot(Rr,n0)<0.) Rr=normalize(Rr-n0*dot(Rr,n0)*1.1);
         float film=wetK*(.30+.70*smoothstep(.40,.62,big.r*.5+mid.g*.5)); float rough=mix(mix(.78,mix(.42,.20,film),wetK),.045+.05*mid.b*mid.r,glazeK);
         float F0=mix(mix(.03,.034,wetK),.046,glazeK), F=F0+(1.-F0)*pow(1.-nv,5.)*(1.-rough*.9); float lod=rough*6.6+wetK*1.3+log2(1.+px*1.5);
+        lod=clamp(max(lod,log2(max(length(fwidth(Rr)),1e-5)*${small ? '163.' : '326.'})-.4),0.,6.5); // 급하게 휜 벽에서 비친 창문이 부서지지 않게, 한 점에 담기는 넓이만큼 흐린 것을 읽는다
         vec3 env=mirror(vP,Rr,lod); float clear=potClear(vP+n0*.05,Rr,.05+rough*.9,.25,inside>.5,inside>.5?9:6);
         if(Rr.y<0.){ float t=-vP.y/Rr.y; vec2 q=vP.xz+Rr.xz*t; float near=smoothstep(uRmax*1.9,uRmax*.7,length(q)); env*=1.-.55*near; } // 그릇이 물레에 드리운 그늘도 비친다
         env=mix(albedo*(SKY*.9*ao+.05),env,clear); float so=saturate1(pow(nv+ao,exp2(-12.*rough-1.))-1.+ao); so=mix(so,1.,.35*glazeK*(1.-inside));

@@ -39,7 +39,8 @@ export function createPaint(U, renderer) {
   mesh.frustumCulled = false;
 
   const strokes = []; // { ink, size, erase, parts: [[u0, v0, u1, v1, 둘레 cm]] }
-  let now = null;
+  let now = null,
+    wet = []; // 아직 종이에 옮기지 않은 선분. 한 화면에 한 번만 옮긴다
   function put(stroke, parts) {
     material.uniforms.ink.value.setRGB(...stroke.ink);
     material.blendSrc = stroke.erase ? THREE.ZeroFactor : THREE.OneFactor;
@@ -74,8 +75,13 @@ export function createPaint(U, renderer) {
     renderer.setClearColor(0, 0);
     renderer.clear();
     renderer.setClearColor(0, 1);
-    // 빈 장면을 한 번 그려야 멀리서 쓰는 축소본까지 비워진다
+    renderer.setRenderTarget(null);
+    settle();
+  }
+  // 빈 장면을 한 번 그려야 멀리서 쓰는 축소본까지 새로 만들어진다
+  function settle() {
     g.instanceCount = 0;
+    renderer.setRenderTarget(paper);
     renderer.render(scene, flat);
     renderer.setRenderTarget(null);
   }
@@ -101,10 +107,18 @@ export function createPaint(U, renderer) {
           part = [u - Math.floor(u), was.v, spot.u - Math.floor(u), spot.v, around];
       }
       now.parts.push(part);
-      put(now, [part]);
+      wet.push(part);
+    },
+    get idle() {
+      return !now && !wet.length;
+    },
+    flush() {
+      if (now && wet.length) put(now, wet);
+      wet = [];
     },
     end(cancel) {
       if (!now) return;
+      this.flush();
       const done = now;
       now = null;
       if (done.parts.length) strokes.push(done);
@@ -112,12 +126,17 @@ export function createPaint(U, renderer) {
     },
     undo() {
       if (!strokes.pop()) return;
+      // 축소본은 다 옮긴 뒤 한 번만 만든다
+      paper.texture.generateMipmaps = false;
       wipe();
       for (const s of strokes) put(s, s.parts);
+      paper.texture.generateMipmaps = true;
+      settle();
     },
     clear() {
       strokes.length = 0;
       now = null;
+      wet = [];
       wipe();
     },
   };
@@ -126,59 +145,78 @@ export function createPaint(U, renderer) {
 // 화면의 점 → 그릇 표면의 자리. 보이는 격자가 아니라 같은 단면 값으로 계산한다
 const eye = new THREE.Vector3(),
   way = new THREE.Vector3();
+// 시선이 (r0, y0)~(r1, y1)을 돌린 띠와 만나는 거리 둘. 시선이 벽과 거의 나란해도 정확한 풀이를 쓴다
+function meet(r0, y0, r1, y1) {
+  const dy = y1 - y0,
+    dr = r1 - r0,
+    p = r0 * dy + dr * (eye.y - y0),
+    q = dr * way.y,
+    a = (way.x ** 2 + way.z ** 2) * dy * dy - q * q,
+    b = 2 * ((eye.x * way.x + eye.z * way.z) * dy * dy - p * q),
+    c = (eye.x ** 2 + eye.z ** 2) * dy * dy - p * p,
+    d = b * b - 4 * a * c;
+  if (d < 0) return [];
+  const half = -0.5 * (b + (b < 0 ? -1 : 1) * Math.sqrt(d));
+  return [half / a, c / half];
+}
+// 거리 t의 점이 띠의 어디쯤인지(0~1)와 띠에서 벗어난 cm.
+// 제곱한 식에는 원뿔의 반대쪽 짝도 답으로 나오므로, 정말 띠 위에 있는지를 꼭 다시 본다
+function place(t, r0, y0, r1, y1) {
+  const dy = y1 - y0,
+    dr = r1 - r0,
+    y = eye.y + way.y * t - y0,
+    r = Math.hypot(eye.x + way.x * t, eye.z + way.z * t) - r0,
+    f = (r * dr + y * dy) / (dr * dr + dy * dy || 1);
+  return [f, Math.hypot(r - dr * f, y - dy * f)];
+}
 export function spotOn(x, y, camera, pot, U) {
   const c = pot.mesh.contour,
-    [l0, l1, l2, l3] = pot.mesh.lean;
+    [l0, l1, l2, l3] = pot.mesh.lean,
+    spin = U.spin.value;
   eye.copy(camera.position);
   way
     .set((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2, 0.5)
     .unproject(camera)
     .sub(eye)
     .normalize();
-  const n = c.r.length;
-  let best = null,
-    A = Math.atan2(eye.z, eye.x) - U.spin.value;
-  // 일그러진 만큼은 맞은 자리의 각도로 다시 계산해 맞춘다
-  for (let round = 0; round < 3; round++) {
-    let near = Infinity;
-    const ovalAt = l0 * Math.cos(2 * A + l1) + l2 * Math.cos(3 * A + l3),
-      tilt = (0.1 + 9 * Math.max(0, l0 - 0.007)) * Math.cos(A + l1),
-      K = 6.2832 / 2.5;
-    const point = i => {
-      const h = c.h[i],
-        grow = clamp(h / 0.3, 0, 1);
-      return [c.r[i] * (1 + grow * grow * (3 - 2 * grow) * ovalAt) + c.w[i] * Math.sin(c.y[i] * K + A), c.y[i] + h * h * tilt];
-    };
-    let [r0, y0] = point(0);
+  const slope = 0.1 + 9 * Math.max(0, l0 - 0.007);
+  const point = (i, A) => {
+    const h = c.h[i],
+      g = Math.min(1, h / 0.3),
+      egg = 1 + g * g * (3 - 2 * g) * (l0 * Math.cos(2 * A + l1) + l2 * Math.cos(3 * A + l3));
+    return [c.r[i] * egg + c.w[i] * Math.sin((c.y[i] * 6.2832) / 2.5 + A), c.y[i] + h * h * slope * Math.cos(A + l1)];
+  };
+  let near = Infinity,
     best = null;
-    for (let i = 1; i < n; i++) {
-      const [r1, y1] = point(i),
-        dy = y1 - y0,
-        dr = r1 - r0;
-      // 원뿔 띠와 만나는 자리: |xz|·dy = r0·dy + dr·(y - y0)
-      const p = r0 * dy + dr * (eye.y - y0),
-        q = dr * way.y,
-        a = (way.x ** 2 + way.z ** 2) * dy * dy - q * q,
-        b = 2 * ((eye.x * way.x + eye.z * way.z) * dy * dy - p * q),
-        d = b * b - 4 * a * ((eye.x ** 2 + eye.z ** 2) * dy * dy - p * p);
-      if (d >= 0 && Math.abs(a) > 1e-12)
-        for (const sign of [-1, 1]) {
-          const t = (-b + sign * Math.sqrt(d)) / (2 * a);
-          if (t <= 0 || t >= near) continue;
-          const px = eye.x + way.x * t,
-            py = eye.y + way.y * t,
-            pz = eye.z + way.z * t,
-            f = Math.abs(dy) > Math.abs(dr) ? (py - y0) / dy : (Math.hypot(px, pz) - r0) / dr;
-          if (f < -1e-4 || f > 1.0001) continue;
-          near = t;
-          best = { at: [px, py, pz], v: (c.s[i - 1] + (c.s[i] - c.s[i - 1]) * f) / U.uLen.value, r: Math.hypot(px, pz) };
-        }
-      [r0, y0] = [r1, y1];
+  for (let i = 1; i < c.r.length; i++) {
+    const long = Math.hypot(c.r[i] - c.r[i - 1], c.y[i] - c.y[i - 1]);
+    if (long < 1e-6) continue;
+    const loose = 1.5 / long; // 일그러짐으로 옮겨 갈 수 있는 만큼 넉넉히 고른 뒤, 그 자리의 각도로 다시 잰다
+    for (let t of meet(c.r[i - 1], c.y[i - 1], c.r[i], c.y[i])) {
+      if (!(t > 0 && t < near + 4)) continue;
+      const [f, off] = place(t, c.r[i - 1], c.y[i - 1], c.r[i], c.y[i]);
+      if (f < -loose || f > 1 + loose || off > 0.01) continue;
+      let ends;
+      for (let round = 0; round < 3 && t; round++) {
+        const A = Math.atan2(eye.z + way.z * t, eye.x + way.x * t) - spin;
+        ends = [...point(i - 1, A), ...point(i, A)];
+        const both = meet(...ends).filter(v => v > 0 && place(v, ...ends)[1] < 0.01);
+        t = both.sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0];
+      }
+      if (!t || t >= near) continue;
+      const [at] = place(t, ...ends);
+      if (at < -0.02 || at > 1.02) continue;
+      near = t;
+      const px = eye.x + way.x * t,
+        pz = eye.z + way.z * t;
+      best = {
+        at: [px, eye.y + way.y * t, pz],
+        r: Math.hypot(px, pz),
+        u: (Math.atan2(pz, px) - spin) / (Math.PI * 2),
+        v: (c.s[i - 1] + (c.s[i] - c.s[i - 1]) * clamp(at, 0, 1)) / U.uLen.value,
+      };
     }
-    if (!best) return null;
-    A = Math.atan2(best.at[2], best.at[0]) - U.spin.value;
   }
-  best.u = A / (Math.PI * 2);
   return best;
 }
 
