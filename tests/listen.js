@@ -227,9 +227,10 @@ ok(
 }
 // 유약 붓는 소리와 붓질: 잘못된 값이 없고, 시작과 끝이 끊기지 않는다
 {
-  const { bristle, pouring, swish } = await import('../src/craft.js'),
+  const { pouring, swish, whisper } = await import('../src/craft.js'),
     peak = w => w.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
     energy = (w, a, b) => w.subarray(Math.floor(w.length * a), Math.floor(w.length * b)).reduce((m, v) => m + v * v, 0);
+  const brush = whisper(48000, 3.7, random(3));
   let broken = 0,
     loudest = 0;
   for (let i = 0; i < 12; i++) {
@@ -243,7 +244,7 @@ ok(
   }
   ok(
     '붓는 소리와 붓질에 잘못된 값이 없음',
-    !broken && loudest < 0.95 && bristle(48000, 1, random(3)).every(Number.isFinite),
+    !broken && loudest < 0.95 && brush.every(Number.isFinite) && peak(brush) < 0.95 && Math.abs(brush[0] - brush[brush.length - 1]) < 0.1,
     `${broken}, 가장 큰 값 ${loudest.toFixed(2)}`,
   );
 }

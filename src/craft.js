@@ -66,3 +66,27 @@ export function swish(rate, seconds, rnd) {
   }
   return out;
 }
+
+// 그림 그리는 가는 붓: 부드러운 털끝이 하나씩 스치는 작은 소리를 촘촘히 겹쳐 사근사근하게. 끝과 처음이 이어진다
+export function whisper(rate, seconds, rnd) {
+  const n = Math.round(rate * seconds),
+    out = new Float32Array(n);
+  for (let k = Math.round(seconds * 170); k--;) {
+    const from = Math.floor(rnd() * n),
+      m = Math.round(rate * (0.012 + 0.03 * rnd())),
+      // 1초에 다섯 번쯤 일렁여 '사근, 사근' 하는 결을 준다
+      sway = 0.55 + 0.45 * Math.sin((TAU * Math.round(seconds * 5) * from) / n),
+      level = (0.25 + 0.75 * rnd() ** 2) * sway,
+      soft = 0.2 + 0.16 * rnd();
+    let a = 0,
+      b = 0,
+      c = 0;
+    for (let i = 0; i < m; i++) {
+      a += (rnd() * 2 - 1 - a) * soft;
+      b += (a - b) * 0.14;
+      c += (a - b - c) * 0.4;
+      out[(from + i) % n] += c * level * Math.sin((Math.PI * i) / m) ** 2;
+    }
+  }
+  return out;
+}

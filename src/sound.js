@@ -1,6 +1,6 @@
 // 작업실의 주변 소리. 장작 타는 소리만 녹음이고 나머지는 계산으로 만든다. 사용자가 켜거나 유약 입히기를 누르기 전에는 아무것도 시작하지 않는다.
 // 길이가 서로 다른 잡음을 겹치고 새소리는 그때그때 새로 지어, 되풀이되는 자리가 들리지 않는다.
-import { bristle, pouring, swish } from './craft.js';
+import { pouring, swish, whisper } from './craft.js';
 import { struck } from './ring.js';
 
 export function createSound(ring) {
@@ -135,9 +135,9 @@ export function createSound(ring) {
     const c = ring.context,
       seconds = 3.7,
       b = c.createBuffer(1, Math.round(c.sampleRate * seconds), c.sampleRate);
-    b.copyToChannel(bristle(c.sampleRate, seconds, Math.random), 0);
+    b.copyToChannel(whisper(c.sampleRate, seconds, Math.random), 0);
     const s = new AudioBufferSourceNode(c, { buffer: b, loop: true }),
-      f = new BiquadFilterNode(c, { type: 'bandpass', frequency: 1500, Q: 0.5 }),
+      f = new BiquadFilterNode(c, { type: 'bandpass', frequency: 2600, Q: 0.4 }),
       g = new GainNode(c, { gain: 0 });
     s.connect(f).connect(g).connect(parts.out);
     s.start();
@@ -202,8 +202,8 @@ export function createSound(ring) {
       to(parts.leaf.g, 0.012 - 0.004 * now.near);
       if (now.brush > 0.01 || hair) {
         const { g, f } = brushing();
-        to(g, 0.8 * now.brush ** 0.7, 0.05);
-        to(f, 1100 + 1300 * now.brush, 0.08);
+        to(g, 0.4 * now.brush ** 0.6, 0.09);
+        to(f, 2300 + 900 * now.brush, 0.12);
         now.brush = now.brush < 0.02 ? 0 : now.brush * 0.45;
       }
       to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire) * (1 - 0.7 * now.near));
