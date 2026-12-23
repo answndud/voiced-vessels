@@ -200,7 +200,24 @@ function become(shape) {
 
 /* ---------- 카메라 ---------- */
 const DEG = Math.PI / 180;
-const cam = { pitch: 11.5, toPitch: 11.5, zoom: 1, toZoom: 1, size: 0, tall: 0, px: 0, py: 0, toX: 0, toY: 0, room: 0, side: 0, d: 90 };
+const cam = {
+  pitch: 11.5,
+  toPitch: 11.5,
+  zoom: 1,
+  toZoom: 1,
+  size: 0,
+  tall: 0,
+  px: 0,
+  py: 0,
+  toX: 0,
+  toY: 0,
+  room: 0,
+  side: 0,
+  gx: 0,
+  gy: 0,
+  gz: 1,
+  d: 90,
+}; // gx, gy, gz: 유약을 고를 때 비켜 주는 정도
 function frame(dt, snap) {
   const k = (rate, jump = snap) => (jump ? 1 : 1 - Math.exp(-dt * rate));
   const wide = camera.aspect > 1.05,
@@ -218,7 +235,7 @@ function frame(dt, snap) {
     share = wide ? 0.56 : 0.41;
   let d = cam.size / (2 * half * (share - cam.room * (wide ? 0.02 : 0.05)));
   if (!wide) d = Math.max(d, 22.5 / (2 * half * camera.aspect * 0.74));
-  d *= 1 + (wide ? 0.14 : 0.2) * cam.side; // 유약 사발이 놓일 자리만큼 물러난다
+  d *= mix(1, (wide ? 1.14 : 1.2) * cam.gz, cam.side); // 유약 사발이 놓일 자리만큼 물러난다
   d /= cam.zoom;
   cam.d = d;
   const yaw = (23 + cam.px * 1.6 + Math.sin(U.time.value * 0.13) * 0.35) * DEG,
@@ -231,12 +248,9 @@ function frame(dt, snap) {
   cam.room += ((phase === 'deco' ? 1 : 0) - cam.room) * k(2.5); // 꾸미기 메뉴만큼 자리를 비켜 준다
   const w = innerWidth,
     h = innerHeight,
-    cx = wide ? mix(mix(0.415, 0.33, cam.side), phase === 'kiln' ? 0.44 : 0.5, z) : 0.5,
-    cy = mix(
-      wide ? 0.505 - 0.04 * cam.side : 0.405 - 0.055 * cam.room - (0.06 + 0.05 * clamp((camera.aspect - 0.46) / 0.1, 0, 1)) * cam.side,
-      0.5,
-      z,
-    );
+    cx = (wide ? mix(mix(0.415, 0.33, cam.side), phase === 'kiln' ? 0.44 : 0.5, z) : 0.5) + cam.gx * cam.side,
+    short = clamp((camera.aspect - 0.46) / 0.1, 0, 1),
+    cy = mix(wide ? 0.505 - 0.04 * cam.side : 0.405 - 0.055 * cam.room - (0.06 + 0.05 * short) * cam.side, 0.5, z) + cam.gy * cam.side;
   document.body.classList.toggle('close', cam.zoom > 1.18 && phase !== 'deco' && phase !== 'kiln'); // 가까이 볼 때는 글자가 비켜 준다
   camera.setViewOffset(w, h, (0.5 - cx) * w, (0.5 - cy) * h, w, h);
   camera.updateMatrixWorld();
@@ -375,7 +389,7 @@ canvas.addEventListener('pointermove', e => {
     dt = Math.max(4, e.timeStamp - drag.t) / 1000;
   U.spin.value += turn;
   drag.v = mix(drag.v, turn / dt, 0.35);
-  cam.toPitch = clamp(cam.toPitch + (e.clientY - drag.y) * 0.16, 4, 52);
+  if (phase !== 'glaze') cam.toPitch = clamp(cam.toPitch + (e.clientY - drag.y) * 0.16, 4, 52); // 유약을 고를 때는 돌리기만 한다
   drag.x = e.clientX;
   drag.y = e.clientY;
   drag.t = e.timeStamp;
@@ -405,13 +419,14 @@ canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 // 꾸미는 동안에는 그릇이 메뉴를 덮지 않을 만큼만 다가간다
 const most = () => (phase !== 'deco' ? 3.2 : innerWidth / innerHeight > 1.05 ? 1.35 : 1.9);
-const zoom = f => (cam.toZoom = clamp(cam.toZoom * f, 0.85, most()));
+const zoom = f => phase !== 'glaze' && (cam.toZoom = clamp(cam.toZoom * f, 0.85, most()));
 canvas.addEventListener('wheel', e => (e.preventDefault(), zoom(Math.exp(-clamp(e.deltaY, -80, 80) * 0.0035))), { passive: false });
 canvas.addEventListener(
   'dblclick',
   e =>
     phase !== 'hands' &&
     phase !== 'kiln' &&
+    phase !== 'glaze' &&
     (phase === 'deco' || heightAt(e) === null) && // 그릇을 거푸 치는 것과 헷갈리지 않게 바깥에서만
     phase !== 'listen' &&
     !(phase === 'deco' && deco.drawing) &&
@@ -424,7 +439,7 @@ canvas.addEventListener('keydown', e => {
     if (!e.repeat) strike(0.08 + 0.12 * (climb++ % 8));
     return;
   }
-  const act = { ArrowLeft: () => (turning = 2), ArrowRight: () => (turning = -2), ArrowUp: () => (cam.toPitch = clamp(cam.toPitch + 6, 4, 52)), ArrowDown: () => (cam.toPitch = clamp(cam.toPitch - 6, 4, 52)), '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2) }[e.key]; // prettier-ignore
+  const act = { ArrowLeft: () => (turning = 2), ArrowRight: () => (turning = -2), ArrowUp: () => phase !== 'glaze' && (cam.toPitch = clamp(cam.toPitch + 6, 4, 52)), ArrowDown: () => phase !== 'glaze' && (cam.toPitch = clamp(cam.toPitch - 6, 4, 52)), '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2) }[e.key]; // prettier-ignore
   if (act) {
     act();
     e.preventDefault();
@@ -582,14 +597,65 @@ const names = document.getElementById('bowls'),
 const YAW = 23 * DEG,
   onTable = (right, front) =>
     new THREE.Vector3(Math.cos(YAW) * right + Math.sin(YAW) * front, TABLE, -Math.sin(YAW) * right + Math.cos(YAW) * front);
+const HOMES = {
+  wide: [[21.5, -33], [33, -35], [44.5, -33], [27, -13.5], [39, -13]],
+  tall: [[-10.6, 25], [0.2, 23.5], [10.8, 25.5], [-5.6, 37.5], [5.4, 38]],
+}; // prettier-ignore
+// 창과 그릇의 크기에 맞춰 그릇, 사발, 글의 자리를 함께 정한다. 다 옮겨 간 뒤의 카메라로 미리 재므로 서로 겹치지 않는다
 function lay() {
   const wide = camera.aspect > 1.05,
-    short = clamp((camera.aspect - 0.46) / 0.1, 0, 1), // 짧은 화면에서는 글에 닿지 않게 물레 쪽으로 붙인다
-    spots = wide
-      ? [[21.5, -33], [33, -35], [44.5, -33], [27, -13.5], [39, -13]] // prettier-ignore
-      : [[-10.6, 27 - 3 * short], [0.2, 25.5 - 2.5 * short], [10.8, 27.5 - 3 * short], [-5.6, 40 - 6 * short], [5.4, 40.5 - 6 * short]]; // prettier-ignore
-  spots.forEach(([r, f], i) => bowls.place(i, onTable(r, f), wide ? onTable(r + 46, f - 4) : onTable(r * 1.3, f + 44)));
+    homes = HOMES[wide ? 'wide' : 'tall'],
+    words = document.querySelector('[data-for="glaze"]'),
+    was = { ...cam },
+    now_ = phase;
+  homes.forEach(([r, f], i) => bowls.place(i, onTable(r, f), wide ? onTable(r + 46, f - 4) : onTable(r * 1.3, f + 44)));
+  words.style.transform = '';
+  const text = words.getBoundingClientRect(),
+    p = new THREE.Vector3(),
+    spot = (x, y, z) => (p.set(x, y, z).project(camera), [((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight]);
+  Object.assign(cam, { gx: 0, gy: 0, gz: 1, side: 1, toPitch: wide ? 20 : 21, toZoom: 1, toX: 0, toY: 0 });
+  phase = 'glaze';
+  let top;
+  for (let n = 0; n < 7; n++) {
+    frame(0, true);
+    const box = [1e9, 1e9, -1e9, -1e9];
+    for (const [r, f] of homes) {
+      const [x, y] = spot(...onTable(r, f).setY(TABLE + 2.45)),
+        half = Math.max(24, (nameSize(p.set(0, 0, 0).copy(onTable(r, f))) * 0.5) | 0);
+      box[0] = Math.min(box[0], x - half);
+      box[1] = Math.min(box[1], y - half * 0.86);
+      box[2] = Math.max(box[2], x + half);
+      box[3] = Math.max(box[3], y + half * 0.8);
+    }
+    const broad = Math.max(...goal.R),
+      head = spot(0, goal.H, 0)[1] - 10,
+      left = spot(-Math.cos(YAW) * broad, goal.H / 2, Math.sin(YAW) * broad)[0],
+      low = wide ? innerHeight - 10 : text.top - 8, // 사발의 아래 끝이 넘지 말아야 할 선
+      high = wide ? text.height + 26 : 14, // 가로 화면에서는 사발 위에 글이 놓일 자리를 남긴다
+      over = wide
+        ? Math.max((box[3] - box[1]) / (low - high), (box[2] - left) / (innerWidth - 24))
+        : Math.max((box[3] - head) / (low - high), (box[2] - box[0]) / (innerWidth - 8));
+    if (over > 1) cam.gz *= over * 1.01;
+    else {
+      if (wide) {
+        cam.gx += (Math.min(0, innerWidth - 12 - box[2]) + Math.max(0, 12 - left)) / innerWidth;
+        cam.gy += (Math.max(0, high - box[1]) + Math.min(0, low - box[3])) / innerHeight;
+      } else {
+        cam.gx += (innerWidth / 2 - (box[0] + box[2]) / 2) / innerWidth;
+        cam.gy += Math.min(0, low - box[3]) / innerHeight;
+      }
+    }
+    top = box[1];
+  }
+  const { gx, gy, gz } = cam;
+  Object.assign(cam, was, { gx, gy, gz });
+  phase = now_;
+  frame(0);
+  if (wide)
+    words.style.transform = `translate(${Math.round(Math.min(0, innerWidth - 16 - text.right))}px, ${Math.round(Math.min(top - 14, innerHeight * 0.36) - text.bottom)}px)`;
 }
+// 화면에서 사발이 차지하는 너비
+const nameSize = at => (innerHeight / (2 * Math.tan((camera.fov / 2) * DEG)) / camera.position.distanceTo(at)) * 9.2;
 function dip(i) {
   if (phase !== 'glaze' || bowls.busy || bowls.here < 0.9 || dry < 0.6) return;
   const c = U.coat.value;
@@ -622,10 +688,9 @@ function serve(dt) {
   names.inert = !on || bowls.busy;
   names.classList.toggle('shown', on && bowls.here > 0.9 && !bowls.busy);
   if (!bowls.here) return;
-  const px = innerHeight / (2 * Math.tan((camera.fov / 2) * DEG));
   tags.forEach((b, i) => {
     bowls.middle(i, seenAt);
-    const size = (px / camera.position.distanceTo(seenAt)) * 9.2;
+    const size = nameSize(seenAt);
     seenAt.project(camera);
     b.style.width = `${Math.round(Math.max(48, size) / 2) * 2}px`;
     b.style.height = `${Math.round(Math.max(48, size * 0.72) / 2) * 2}px`;

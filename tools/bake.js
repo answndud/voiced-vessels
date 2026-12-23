@@ -1,7 +1,7 @@
 // 방 안에서 여러 번 튕기는 빛을 미리 계산해 light/studio.bin에 담는다. 작업실의 물건을 바꾸면 다시 돌린다: npm run bake
 // 점마다 [튕긴 빛 r, g, b, 창에서 바로 온 하늘빛]을 16비트 소수로 적는다.
 import { registerHooks } from 'node:module';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, getPriority, setPriority } from 'node:os';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
@@ -12,10 +12,11 @@ const { pane, SKY, skylight, SUN, SUNLIGHT, WINDOW } = await import('../src/ligh
 const S = buildStudio(),
   count = S.mat.length;
 
+if (getPriority() < 12) setPriority(12);
 if (isMainThread) {
   const from = Date.now(),
     rays = Number(process.argv[2]) || 160,
-    n = Math.max(2, availableParallelism() - 2),
+    n = Math.max(1, Math.floor(availableParallelism() / 4)), // 다른 일을 하는 데 지장이 없게 코어를 조금만 쓴다
     out = new Float32Array(count * 4);
   let next = 0;
   const CHUNK = 400;

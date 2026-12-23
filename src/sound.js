@@ -5,7 +5,8 @@ export function createSound(ring) {
     parts = null,
     held = false,
     bird = 6,
-    ting = 0;
+    ting = 0,
+    wait = 0;
   const now = { wheel: 0, fire: 0 };
   function build() {
     const c = ring.open(),
@@ -83,6 +84,10 @@ export function createSound(ring) {
     // wheel: 물레 빠르기 0~1, fire: 불 0~1, cooling: 식는 중인지, shape: 식는 그릇
     step(dt, { wheel, fire, cooling }) {
       if (!parts) return;
+      // 장면마다 바꾸면 소리 장치에 할 일이 쌓인다. 초당 여덟 번이면 충분히 부드럽다
+      if ((wait += dt) < 0.12) return;
+      dt = wait;
+      wait = 0;
       const t = ring.context.currentTime,
         to = (p, v, k = 0.25) => p.setTargetAtTime(v, t, k);
       to(parts.all, on && !held ? 1 : 0, 0.4);

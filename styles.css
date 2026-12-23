@@ -463,10 +463,6 @@ p {
   main:has([data-for='deco'].shown) {
     left: min(67.5%, 100% - 336px);
   }
-  /* 유약을 고를 때 글은 사발 위의 벽으로 올라간다 */
-  main > [data-for='glaze'] {
-    transform: translateY(-13vh);
-  }
   main {
     left: 67.5%;
     top: 50%;

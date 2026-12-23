@@ -1,6 +1,6 @@
 // 화면 검사. 브라우저는 하나만 띄우고 그 안에서 여러 쪽을 함께 연다: npm run test:page
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { getPriority, setPriority, tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,7 @@ const home = await mkdtemp(join(tmpdir(), 'vessels-'));
   }
   await writeFile(join(home, 'voice.wav'), b);
 }
+if (getPriority() < 12) setPriority(12); // 다른 일을 하는 데 지장이 없게 뒤로 물러난다. 브라우저도 이 순위를 물려받는다
 const browser = await chromium.launch({
   channel: 'chrome',
   args: [
@@ -462,7 +463,6 @@ async function adorn() {
   ok('직접 고른 색도 나타남', own[2] > own[1] * 1.25 && own[0] > own[1] * 1.1, `${own}`);
   await page.click('#glazes button[aria-label=백자]');
   await settle();
-  const white = await seen(here);
   ok(
     '다른 색을 누르면 팔레트가 닫힘',
     await page
@@ -484,6 +484,8 @@ async function adorn() {
   await page.mouse.click(inks.x + inks.width * 0.34, inks.y + inks.height * 0.5);
   const green = await page.evaluate('app.deco.ink');
   ok('그림 색을 팔레트에서 고름', green[1] > green[0] * 1.5 && green[1] > green[2] * 1.5, green.map(v => v.toFixed(2)).join());
+  await settle();
+  const white = await seen(here); // 지운 뒤와 견줄 색은 그리기 바로 전에 잰다
   await page.click('#brushes button[aria-label=먹]');
   await drag(await at(0.3, -30), await at(0.3, 30));
   await settle();
@@ -843,15 +845,71 @@ async function firing(width, height) {
 }
 
 const guard = f => f.catch(e => ok(e.message.split('\n')[0], false));
+// 창 크기가 어떻든 유약을 고를 때 사발과 글이 겹치지 않는다. 겹치면 다른 단추가 눌린다
+async function places() {
+  const page = await open('&shape=2', 1440, 900),
+    bad = [];
+  await page.evaluate(() => Object.defineProperty(document, 'hidden', { get: () => true }));
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 600],
+    [2560, 1300],
+    [1000, 800],
+    [900, 820],
+    [768, 1024],
+    [600, 900],
+    [430, 932],
+    [390, 664],
+    [375, 667],
+    [320, 568],
+    [844, 390],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(80);
+    for (const shape of [0, 2, 3]) {
+      const hits = await page.evaluate(shape => {
+        app.renew();
+        app.step(2);
+        app.become(shape);
+        app.step(3);
+        document.getElementById('fire').click();
+        for (let i = 0; i < 24; i++) app.step(0.25);
+        const words = e => {
+            const r = document.createRange();
+            r.selectNodeContents(e);
+            return r.getBoundingClientRect();
+          },
+          hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+          names = [...document.querySelectorAll('#bowls button')],
+          text = [
+            words(document.getElementById('which')),
+            ...['redo2', 'heat', 'sound'].map(id => document.getElementById(id).getBoundingClientRect()),
+          ];
+        return (
+          names.filter(b => text.some(t => hit(t, b.getBoundingClientRect()))).length +
+          names.filter(b => ((r = words(b)) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)()).length +
+          names.filter((a, i) => names.slice(i + 1).some(b => hit(words(a), words(b)))).length +
+          (text[0].top < 0 ? 1 : 0)
+        );
+      }, shape);
+      if (hits) bad.push(`${width}×${height} 그릇 ${shape}`);
+    }
+  }
+  ok('어떤 창 크기에서도 유약 사발과 단추가 겹치지 않음', !bad.length, bad.join());
+  await page.close();
+}
+
 // 이름을 적으면 그것만: node tests/page.js firing layout
 const only = process.argv.slice(2),
   group = async list => {
-    await Promise.all(list.filter(([f]) => !only.length || only.includes(f.name)).map(([f, ...size]) => guard(f(...size))));
+    // 한 번에 한 쪽만 열어 CPU를 몰아 쓰지 않는다
+    for (const [f, ...size] of list) if (!only.length || only.includes(f.name)) await guard(f(...size));
   };
 await group([[layout, 1440, 900], [layout, 390, 844], [layout, 375, 667]]); // prettier-ignore
 await group([[byVoice], [byHand]]);
 await group([[firing, 1440, 900], [firing, 390, 844], [firing, 375, 667]]); // prettier-ignore
 await group([[waiting], [trouble], [freedom]]);
+await group([[places]]);
 await group([[adorn], [brush]]);
 await group([[delay]]); // 시간을 재는 것은 혼자
 await browser.close();
