@@ -125,7 +125,8 @@ const rtScene = new THREE.WebGLRenderTarget(4, 4, {
   }),
   rtHalf = target(4, 4, mips),
   rtBlur = target(4, 4),
-  rtAir = target(4, 4);
+  rtAir = target(4, 4),
+  rtDone = target(4, 4);
 const texel = { value: new THREE.Vector2() },
   focus = { value: 90 },
   lens = { value: 0.03 },
@@ -163,11 +164,21 @@ const finalMat = full(
     vec4 b=texture(tBlur,vUv);
     // 흐린 배경은 절반 크기라 경계가 거칠다. 또렷한 물건의 윤곽은 원래 크기의 거리로 지킨다
     float own=min(coc(far(vUv)),min(min(coc(far(vUv+vec2(texel.x,0.))),coc(far(vUv-vec2(texel.x,0.)))),min(coc(far(vUv+vec2(0.,texel.y))),coc(far(vUv-vec2(0.,texel.y))))));
-    c=mix(c,b.rgb,smoothstep(.0004,.0022,min(b.a,own)));
+    float here=coc(far(vUv)); c=mix(c,b.rgb,max(smoothstep(.0004,.0022,min(b.a,own)),.75*smoothstep(.0004,.0022,min(b.a,here)))); // 윤곽에 붙은 배경도 흐린 것에 가깝게 둔다. 그러지 않으면 또렷한 배경이 검은 점으로 남는다
     vec3 glow=textureLod(tHalf,vUv,3.).rgb*.3+textureLod(tHalf,vUv,4.5).rgb*.4+textureLod(tHalf,vUv,6.).rgb*.3; c=mix(c,glow,.055+.16*fire);
     vec2 o=texel*6.; float a=(texture(tAir,vUv+o).r+texture(tAir,vUv-o).r+texture(tAir,vUv+vec2(o.x,-o.y)).r+texture(tAir,vUv+vec2(-o.x,o.y)).r)*.25; c+=vec3(1.,.86,.66)*a*haze;
     vec2 d=vUv-.5; d.x*=mix(1.,aspect,.5); c*=1.-smoothstep(.3,1.15,length(d))*.42;
-    c=agx(c*open*vec3(1.36,1.42,1.54)); float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*91.,vec2(12.9898,78.233)))*43758.5453); outColor=vec4(c+(g-.5)*.014,1.); }`,
+    c=agx(c*open*vec3(1.36,1.42,1.54)); outColor=vec4(c,dot(c,vec3(.3,.59,.11))); }`,
+);
+// 마지막으로 윤곽의 계단을 편다(FXAA). 눈에 보이는 밝기로 바꾼 뒤라야 밝은 테두리도 매끈해진다. 고운 알갱이는 그 위에 얹는다
+const smoothMat = full(
+  { t: { value: rtDone.texture }, texel, time: finalMat.uniforms.time },
+  `uniform sampler2D t; uniform vec2 texel; uniform float time;
+  void main(){ vec4 m=texture(t,vUv); float a=texture(t,vUv+vec2(-.75,-.75)*texel).a, b=texture(t,vUv+vec2(.75,-.75)*texel).a, c=texture(t,vUv+vec2(-.75,.75)*texel).a, d=texture(t,vUv+vec2(.75,.75)*texel).a;
+    float lo=min(m.a,min(min(a,b),min(c,d))), hi=max(m.a,max(max(a,b),max(c,d))); vec3 o=m.rgb;
+    if(hi-lo>max(.035,hi*.09)){ vec2 e=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float k=max((a+b+c+d)*.03,.008); e=clamp(e/(min(abs(e.x),abs(e.y))+k),-6.,6.)*texel;
+      vec4 p=.5*(texture(t,vUv-e*.1667)+texture(t,vUv+e*.1667)), q=p*.5+.25*(texture(t,vUv-e*.5)+texture(t,vUv+e*.5)); o=q.a<lo||q.a>hi?p.rgb:q.rgb; }
+    float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*91.,vec2(12.9898,78.233)))*43758.5453); outColor=vec4(o+(g-.5)*.014,1.); }`,
 );
 let airMat;
 export const skip = {}; // 검사용: 어느 단계가 무거운지 잴 때 쓴다
@@ -183,7 +194,8 @@ export function draw(U, scene, distance) {
   if (!skip.blur) pass(blurMat, rtBlur);
   if (!skip.air) pass((airMat ||= air(U)), rtAir);
   finalMat.uniforms.time.value = U.time.value;
-  pass(finalMat, null);
+  pass(finalMat, rtDone);
+  pass(smoothMat, null);
 }
 
 /* ---------- 해상도: 예산 안에서 그리고, 느리면 스스로 낮춘다 ---------- */
@@ -197,6 +209,7 @@ function apply() {
   const W = Math.round(canvas.width * scale),
     H = Math.round(canvas.height * scale);
   rtScene.setSize(W, H);
+  rtDone.setSize(W, H);
   rtHalf.setSize(W >> 1, H >> 1);
   rtBlur.setSize(W >> 1, H >> 1);
   rtAir.setSize(W >> 2, H >> 2);

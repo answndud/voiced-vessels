@@ -70,6 +70,9 @@ export function createVessel(U, small) {
       vec4 irradiance(vec3 n){ return texture(tIrr,vec2(atan(n.z,n.x)/(2.*PI)+.5,acos(clamp(n.y,-1.,1.))/PI)); }
       // 방을 네모난 상자로 보고, 비치는 자리를 그릇의 위치에 맞춘다
       vec3 mirror(vec3 p,vec3 d,float lod){ vec3 a=(vec3(${R.x0}.,-1.,${R.z0}.)-p)/d, b=(vec3(${R.x1}.,${R.y1}.,${R.z1}.)-p)/d; vec3 m=max(a,b); float t=min(m.x,min(m.y,m.z)); return textureLod(tEnv,p+d*t-vec3(0.,11.,0.),lod).rgb; }
+      // 유약에 비친 방. 둘레 네 곳을 함께 읽어 창살과 나뭇잎이 조각나지 않고 한 덩어리의 부드러운 빛으로 모인다
+      vec3 sheen(vec3 p,vec3 d,float lod){ vec3 a=normalize(cross(d,vec3(.31,.9,.29))),b=cross(d,a); float w=exp2(lod)*${small ? '.0046' : '.0023'}; vec3 c=vec3(0.);
+        for(int i=0;i<4;i++){ vec3 e=mirror(p,normalize(d+(a*(i<2?1.:-1.)+b*((i&1)==0?.6:-.6))*w),lod); c+=e/(1.+.10*dot(e,vec3(.333))); } c*=.25; float l=dot(c,vec3(.3,.5,.2)); float leafy=smoothstep(.0,.14,(c.g-max(c.r,c.b))/max(c.g,.01)); return mix(c,vec3(l)*vec3(1.02,1.,.95),max(.9*leafy,.4*smoothstep(.8,2.4,l))); }
       // 부드럽게 이은 잡음. 가까이 다가가도 각지지 않는다
       vec4 fine(vec2 p){ vec2 q=p*256.+.5,i=floor(q),f=q-i; f=f*f*f*(f*(f*6.-15.)+10.); vec2 u=(i+f-.5)/256.; return textureGrad(tNoise,u,dFdx(p),dFdy(p)); }
       // 그래픽 칩의 보간은 256단계뿐이라 비친 창문이 톱니처럼 뜯긴다. 완만한 굴곡은 직접 잇는다
@@ -115,9 +118,9 @@ export function createVessel(U, small) {
         bool hollow=inside>.5||vA.y>.999; float nv=saturate1(dot(n,V)); vec3 nS=normalize(mix(n,n0,.55*glazeK));
         vec4 I=irradiance(nS); vec3 wc=normalize(vec3(-60.,38.,-12.)-vP);
         float win=inside>.5?potClear(vP+n0*.05,wc,.62,.35,true,9):.25+.75*ao; // 바깥벽은 볼록해서 스스로를 거의 가리지 않는다
-        float nl=dot(n,SUN), sun=0.; if(max(nl,dot(n0,SUN))>-.15){ sun=sunbeam(vP); if(sun>.002) sun*=potClear(vP+n0*.04,SUN,.03,.12,inside>.5,16)*bellClear(vP,SUN,.02); }
+        float nl=dot(n,SUN), sun=0.; float skin=glazeK*(1.-inside); if(max(nl,dot(n0,SUN))>-.15-.2*skin){ sun=sunbeam(vP); if(sun>.002) sun*=potClear(vP+n0*(.04+1.5*skin),SUN,.03+.13*skin,.12+.5*skin,inside>.5,inside>.5?26:16)*bellClear(vP,SUN,.02); }
         float under=bellShade(vP);
-        float direct=saturate1(nl); direct=mix(direct,saturate1((dot(nS,SUN)+.13)/1.13),glazeK*.8)*sun; // 유약 속에서 빛이 조금 번진다
+        float direct=saturate1(nl); float round_=saturate1((dot(nS,SUN)+.30)/1.30); direct=mix(direct,mix(round_,round_*round_*.36,1.-inside),glazeK)*sun; // 유약 속에서 빛이 번져, 볕이 그늘로 천천히 넘어간다
 
         float film_=0.;
         // 흙
@@ -159,17 +162,21 @@ export function createVessel(U, small) {
         vec3 col=albedo*E*(1.-.05*glazeK);
 
         // 겉에서 비치는 빛
-        vec3 Rr=reflect(-V,n); if(dot(Rr,n0)<0.) Rr=normalize(Rr-n0*dot(Rr,n0)*1.1);
-        film_*=1.-glazeK; float film=wetK*(.30+.70*smoothstep(.40,.62,big.r*.5+mid.g*.5)); float rough=mix(mix(.78,mix(.42,.20,film),wetK),.045+.05*mid.b*mid.r,glazeK); rough=mix(rough,.24,film_);
+        vec3 nR=normalize(mix(n,n0,glazeK*mix(.93,.62,cut.z))); vec3 Rr=reflect(-V,nR); if(dot(Rr,n0)<0.) Rr=normalize(Rr-n0*dot(Rr,n0)*1.1);
+        film_*=1.-glazeK; float film=wetK*(.30+.70*smoothstep(.40,.62,big.r*.5+mid.g*.5)); float rough=mix(mix(.78,mix(.42,.20,film),wetK),.10+.05*mid.r,glazeK); rough=mix(rough,.24,film_);
         float F0=mix(mix(.03,.034,wetK),.046,glazeK), F=F0+(1.-F0)*pow(1.-nv,5.)*(1.-rough*.9); float lod=rough*6.6+wetK*1.3+log2(1.+px*1.5);
         lod=clamp(max(lod,log2(max(length(fwidth(Rr)),1e-5)*${small ? '163.' : '326.'})-.4),0.,6.5); // 급하게 휜 벽에서 비친 창문이 부서지지 않게, 한 점에 담기는 넓이만큼 흐린 것을 읽는다
-        vec3 env=mirror(vP,Rr,lod); if(under<.99) env=mix(ember(heat)*(.35+1.1*saturate1(textureLod(tNoise,vec2(atan(Rr.z,Rr.x)*.16,Rr.y*.3-time*.16),2.).r)),env,under); float clear=potClear(vP+n0*.05,Rr,.05+rough*.9,.25,inside>.5,inside>.5?9:6);
+        // 유약의 비침은 은은하게, 아래쪽에 비친 작업대는 더 흐리게
+        lod=mix(lod,max(lod,mix(3.1,4.9,smoothstep(.3,-.1,Rr.y))),glazeK*(1.-inside));
+        vec3 env=glazeK>.5?sheen(vP,Rr,lod):mirror(vP,Rr,lod); if(under<.99) env=mix(ember(heat)*(.35+1.1*saturate1(textureLod(tNoise,vec2(atan(Rr.z,Rr.x)*.16,Rr.y*.3-time*.16),2.).r)),env,under); float clear=potClear(vP+n0*.05,Rr,.05+rough*.9,.25,inside>.5,inside>.5?9:6);
         if(Rr.y<0.){ float t=-vP.y/Rr.y; vec2 q=vP.xz+Rr.xz*t; float near=smoothstep(uRmax*1.9,uRmax*.7,length(q)); env*=1.-.55*near; } // 그릇이 물레에 드리운 그늘도 비친다
         env=mix(albedo*(SKY*.9*ao+.05),env,clear); float so=saturate1(pow(nv+ao,exp2(-12.*rough-1.))-1.+ao); so=mix(so,1.,.35*glazeK*(1.-inside));
         col=col*(1.-F*.9)+env*F*so*mix(1.,.6,step(.5,rough));
         vec3 H=normalize(V+SUN); float a=max(rough,.075), fh=F0+(1.-F0)*pow(1.-saturate1(dot(V,H)),5.); col+=SUNLIGHT*sun*saturate1(nl*4.)*fh*min(ggx(saturate1(dot(n,H)),a),60.)*.25*PI*.32;
         // 달아오른 그릇이 스스로 내는 빛. 식을 때는 얇은 테두리부터 어두워진다
         if(heat>.003){ float t=heat-(1.-heat)*(.42*h*h+.16*(1.-inside)+.10*(big.r-.5)); col+=ember(t)*mix(.40,.95,inside)*(.30+.70*nv)*(.82+.36*mid.r)*(.80+.34*(1.-h))*(1.-.18*cut.z*carveK); }
+        // 아주 밝은 곳은 천천히 눌러 준다. 밝기가 크게 벌어지면 윤곽이 톱니처럼 거칠어진다
+        float peak=max(col.r,max(col.g,col.b)); if(heat<.003&&peak>1.2) col*=(1.2+(1.-exp(-(peak-1.2)*.5))*2.)/peak;
         outColor=vec4(min(col,vec3(14.)),1.);
       }`,
   });
