@@ -52,6 +52,40 @@ const median = list => {
   const s = list.filter(Number.isFinite).sort((a, b) => a - b);
   return s.length ? s[s.length >> 1] : 0;
 };
+// 크게 오르내린 횟수. 작은 떨림은 세지 않는다
+function bends(R, least = 0.22) {
+  let count = 0,
+    way = 0,
+    edge = R[0];
+  for (const r of R) {
+    if (way >= 0 ? r > edge : r < edge) edge = r;
+    else if (Math.abs(r - edge) > least) {
+      if (way) count++;
+      way = r > edge ? 1 : -1;
+      edge = r;
+    }
+  }
+  return count;
+}
+// 말은 음절마다 출렁인다. 그대로 쓰면 울퉁불퉁하기만 하므로, 큰 흐름(벌어짐, 배부름, 허리…) 서너 개만 골라 또렷하게 살린다
+function calmed(raw, seconds) {
+  const first = blur(raw, 6.5),
+    most = seconds < 5.5 ? 1 : seconds < 8 ? 2 : 3;
+  if (bends(first, 0.12) <= most) return first;
+  const n = first.length,
+    mean = l => l.reduce((a, b) => a + b, 0) / l.length,
+    wide = (l, m = mean(l)) => Math.sqrt(mean(l.map(v => (v - m) ** 2))),
+    middle = mean(first),
+    R = new Float64Array(n);
+  for (let k = 1; k <= most + 2; k++) {
+    let a = 0;
+    for (let i = 0; i < n; i++) a += ((raw[i] - middle) * Math.cos((Math.PI * k * (i + 0.5)) / n) * 2) / n;
+    a /= 1 + (k / (most + 2.2)) ** 6;
+    for (let i = 0; i < n; i++) R[i] += a * Math.cos((Math.PI * k * (i + 0.5)) / n);
+  }
+  const gain = (clamp(1.25 * wide(first), 0.16 * R0, 0.25 * R0) / (wide(R, 0) || 1)) * (seconds < 4.5 ? 0.9 : 1);
+  return R.map(r => clamp(mix(R0, middle, 0.8) + r * Math.min(gain, 5), R0 * LIMIT.min, R0 * LIMIT.max));
+}
 // 음높이가 없는 칸(null, NaN)은 앞뒤를 잇는다
 function fill(list) {
   const known = [];
@@ -69,7 +103,19 @@ function fill(list) {
 }
 const tidy = (list, a, b, otherwise) => Array.from(list, v => (Number.isFinite(v) ? clamp(v, a, b) : otherwise));
 
-// voice: { seconds, pitch[](반음, 절대값이어도 된다. 소리가 없으면 null), loud[] 0~1, breath[] 0~1, wobble[] 0~1, seed }
+/* ---------- 소리 낸 시간과 높이 ---------- */
+export const CELLS = 48;
+export const LONGEST = 12;
+// 짧은 말도 그릇다운 키를 얻도록 처음에 빨리, 뒤로 갈수록 천천히 오른다. t와 결과는 0~1
+export const riseAt = t => clamp(t, 0, 1) ** 0.6;
+riseAt.back = h => clamp(h, 0, 1) ** (1 / 0.6);
+export const LUMP = 6.6; // 처음 흙덩이의 높이
+export const tallAt = t => LUMP + 19.4 * Math.sqrt(clamp(t / LONGEST, 0, 1));
+tallAt.back = H => clamp((H - LUMP) / 19.4, 0, 1) ** 2 * LONGEST;
+// 그 키가 나오도록 vessel에 넘길 길이
+export const secondsFor = t => 3 + 9 * clamp((tallAt(t) - 9) / 17, 0, 1) ** (1 / 0.92);
+
+// voice: { seconds, pitch[](반음, 절대값이어도 된다. 소리가 없으면 null), loud[] 0~1, breath[] 0~1, wobble[] 0~1, marks[] 숨 쉰 높이 0~1(없어도 된다), seed }
 export function vessel(voice) {
   const seconds = clamp(Number.isFinite(voice.seconds) ? voice.seconds : 3, 3, 12);
   const raw = fill(Array.from(voice.pitch));
@@ -91,7 +137,7 @@ export function vessel(voice) {
       R0 * clamp(1 + k * 0.9 * (sample(loud, t) - 0.5) - 0.035 * (k > 1 ? mix(1, k, 0.6) : 1) * sample(pitch, t), LIMIT.min, LIMIT.max);
   }
   // 2. 흙이 할 수 없는 급한 변화를 없앤다
-  R = blur(R, 6.5);
+  R = calmed(R, seconds);
 
   let H = 9 + 17 * ((seconds - 3) / 9) ** 0.92;
   // 많이 넓어지면 조금 낮아진다
@@ -123,6 +169,9 @@ export function vessel(voice) {
   for (let i = ROWS - 2; i >= 0; i--) R[i] = Math.min(R[i], R[i + 1] + step);
   R = blur(R, 3);
 
+  // 숨을 쉰 자리에는 가는 물레 자국 한 줄
+  for (const m of voice.marks || []) for (let i = 0; i < ROWS; i++) R[i] -= 0.055 * Math.exp(-(((i - m * (ROWS - 1)) / 1.1) ** 2));
+
   // 5. 흙의 양: 넓고 크면 얇아지고, 작으면 두꺼워진다
   let area = 0;
   for (let i = 0; i < ROWS - 1; i++) area += Math.PI * (R[i] + R[i + 1]) * Math.hypot(R[i + 1] - R[i], (H - FOOT) / (ROWS - 1));
@@ -150,6 +199,81 @@ export function vessel(voice) {
   const lean = [0.0025 + 0.0035 * rnd(), rnd() * 6.283, 0.001 + 0.0018 * rnd(), rnd() * 6.283];
   return { H, R, T, W: blur(W, 3), B: blur(B, 3), lean, seed: voice.seed | 0 };
 }
+
+// 바라는 폭(R0에 대한 비율 48칸) → 그 모양이 나오는 목소리 자료. 손으로 빚은 것도 이후에는 목소리와 똑같이 다룬다
+export function voiceFromWidths(widths) {
+  const q = Array.from(widths, w => clamp(w, 0.45, 1.65)),
+    middle = median(q);
+  let k = 1.4,
+    pitch,
+    loud;
+  for (let n = 0; n < 24; n++) {
+    const bend = 0.035 * mix(1, k, 0.6);
+    pitch = q.map(w => clamp((-(w - middle) * 0.5) / bend, -12, 12));
+    loud = q.map((w, i) => clamp(0.5 + (w - 1 + bend * pitch[i]) / (0.9 * k), 0, 1));
+    const push = loud.map((l, i) => 0.9 * (l - 0.5) - 0.035 * pitch[i]),
+      mean = push.reduce((a, b) => a + b, 0) / push.length;
+    k = mix(k, mix(1.8, 1, clamp(Math.sqrt(push.reduce((a, b) => a + (b - mean) ** 2, 0) / push.length) / 0.2, 0, 1)), 0.5);
+  }
+  return { pitch, loud };
+}
+
+/* ---------- 솟는 중의 흙 ---------- */
+// t: 소리 낸 시간(초), laid: 그동안 정해진 [폭의 비율, 거침, 물결] 목록, to: 끝난 뒤의 그릇, u: 손질이 얼마나 됐는지 0~1
+// 벽은 남은 흙덩이 위로 끌려 올라오고, 흙덩이는 그만큼 줄어든다. 손질하는 동안 흙덩이까지 모두 벽이 된다
+export function rising(t, laid = [], to = null, u = 0) {
+  const total = tallAt(t),
+    grown = 26 * riseAt(t / LONGEST),
+    H = to ? mix(total, to.H, u) : total,
+    rest = Math.max(0, total - grown) * (1 - u),
+    part = rest / H;
+  const e = ease(u),
+    open = ease(clamp(grown / 4, 0, 1));
+  const shape = { H, lean: to ? to.lean : [0.003, 1, 0.0012, 2], seed: to ? to.seed : 1 };
+  for (const name of ['R', 'T', 'W', 'B']) shape[name] = new Float64Array(ROWS);
+  const { R, T, W, B } = shape,
+    start = laid.length ? laid.slice(0, 1 + (laid.length >> 3)).reduce((a, b) => a + b[0], 0) / (1 + (laid.length >> 3)) : 1,
+    body = mix(5.2, clamp(R0 * start * 0.94, 4.2, 6.2), open); // 남은 흙덩이는 벽의 시작과 매끈하게 이어진다
+  // 벽이 낮을 때는 폭의 변화도 작다. 첫소리마다 나팔처럼 벌어지지 않게 한다
+  const swing = mix(0.4, 1, ease(clamp(grown / 10, 0, 1)));
+  for (let i = 0; i < ROWS; i++) {
+    const h = i / (ROWS - 1),
+      s = clamp((h - part) / (1 - part || 1), 0, 1);
+    const x = riseAt.back(s) * (laid.length - 1),
+      j = Math.floor(x),
+      a = laid[j],
+      b = laid[Math.min(laid.length - 1, j + 1)];
+    const lay = k => (a ? mix(a[k] || 0, b[k] || 0, x - j) : k ? 0 : 1);
+    const dome = Math.sqrt(1 - 0.86 * clamp((h - 0.3) / 0.7, 0, 1) ** 2.4) * (1 + 0.012 * Math.sin(h * 13 + 1)),
+      lump = body * (1 + 0.12 * (1 - clamp(h / (part || 1), 0, 1)) ** 2) * mix(dome, 1, open);
+    const joint = open * ease(clamp((h * H - rest) / Math.min(5, grown * 0.7 + 0.2) + 0.5, 0, 1));
+    R[i] = mix(lump, R0 * (1 + (lay(0) - 1) * swing), joint);
+    B[i] = joint * lay(1);
+    W[i] = joint * lay(2) * 0.27 * ease(clamp((1 - s) / 0.1, 0, 1));
+    T[i] = mix(1.15, 0.7, open) + 0.12 * ease(clamp((h - 0.8) / 0.2, 0, 1)) * open;
+  }
+  // 소리는 맨 위 테두리에 가장 또렷하고, 이미 올라간 벽은 젖은 흙답게 둥글어진다
+  const soft = blur(R, clamp((1.15 / H) * ROWS, 3, 12)),
+    crisp = blur(R, mix(1.5, clamp((0.6 / H) * ROWS, 2, 6), open));
+  shape.R = R.map((_, i) => mix(soft[i], crisp[i], ease(clamp((i / (ROWS - 1) - 0.72) / 0.28, 0, 1))));
+  shape.W = blur(W, 3);
+  shape.B = blur(B, 2);
+  if (to && e)
+    for (const name of ['R', 'T', 'W', 'B'])
+      for (let i = 0; i < ROWS; i++) {
+        const q = clamp((i / (ROWS - 1) - part) / (1 - part), 0, 1) * (ROWS - 1),
+          j = Math.min(ROWS - 2, Math.floor(q));
+        shape[name][i] = mix(shape[name][i], mix(to[name][j], to[name][j + 1], q - j), e);
+      }
+  const step = (LIMIT.slope * (H - FOOT)) / (ROWS - 1);
+  for (let i = 1; i < ROWS; i++) shape.R[i] = Math.min(shape.R[i], shape.R[i - 1] + step);
+  for (let i = ROWS - 2; i >= 0; i--) shape.R[i] = Math.min(shape.R[i], shape.R[i + 1] + step);
+  const bottom = floorOf(shape);
+  shape.floor = mix(mix(H - 0.42, Math.max(bottom, rest * 0.82), open), bottom, e);
+  return shape;
+}
+// 안바닥의 높이
+export const floorOf = s => s.floor ?? FOOT * 0.55 + s.T[0] * 1.2;
 
 export function volume({ H, R, T }) {
   let v = Math.PI * R[0] * R[0] * 0.9; // 바닥
@@ -180,7 +304,8 @@ function along(points, count, out, from, last) {
 }
 
 // trim: 0이면 물레에 붙은 흙자락, 1이면 깎아 낸 굽
-export function section({ H, R, T, W, B }, trim = 1) {
+export function section(shape, trim = 1) {
+  const { H, R, T, W, B } = shape;
   const c = {};
   for (const name of ['r', 'y', 'h', 'nr', 'ny', 's', 'w', 'b', 'pool']) c[name] = new Float64Array(POINTS);
   const dy = (H - FOOT) / (ROWS - 1),
@@ -221,7 +346,7 @@ export function section({ H, R, T, W, B }, trim = 1) {
 
   // 안쪽 벽: 바깥벽에서 두께만큼 안으로. 아래는 둥글게 바닥으로 이어진다
   const inner = [lip.at(-1)];
-  const floor = FOOT * 0.55 + T[0] * 1.2,
+  const floor = floorOf(shape),
     bowl = Math.min(1.9, H * 0.2);
   for (let i = N - 1; i >= 0; i--) {
     const a = Math.atan(slope(i)),

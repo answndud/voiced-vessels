@@ -1,5 +1,6 @@
 // 화면 검사. 브라우저는 하나만 띄우고 그 안에서 여러 쪽을 함께 연다: npm run test:page
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +21,44 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(done => server.listen(0, '127.0.0.1', done));
 const site = `http://127.0.0.1:${server.address().port}/`;
+// 가짜 마이크에 넣을 소리: 1.2초 조용하다가 목소리 비슷한 소리 1.5초, 그 뒤로 조용함
+const home = await mkdtemp(join(tmpdir(), 'vessels-'));
+{
+  const rate = 48000,
+    n = rate * 14,
+    b = Buffer.alloc(44 + n * 2);
+  (b.write('RIFF', 0),
+    b.writeUInt32LE(36 + n * 2, 4),
+    b.write('WAVEfmt ', 8),
+    b.writeUInt32LE(16, 16),
+    b.writeUInt16LE(1, 20),
+    b.writeUInt16LE(1, 22));
+  (b.writeUInt32LE(rate, 24),
+    b.writeUInt32LE(rate * 2, 28),
+    b.writeUInt16LE(2, 32),
+    b.writeUInt16LE(16, 34),
+    b.write('data', 36),
+    b.writeUInt32LE(n * 2, 40));
+  let turn = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate - 1.2,
+      on = t > 0 && t < 1.5;
+    turn += (170 * 2 ** (Math.sin(t * 4) / 4)) / rate;
+    let v = 0;
+    if (on) for (let k = 1; k < 7; k++) v += Math.sin(6.28318 * turn * k) / k;
+    b.writeInt16LE(Math.round(v * 5000 * (0.6 + 0.4 * Math.sin(t * 9)) + ((i * 7919) % 21) - 10), 44 + i * 2);
+  }
+  await writeFile(join(home, 'voice.wav'), b);
+}
 const browser = await chromium.launch({
   channel: 'chrome',
-  args: ['--enable-gpu', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])],
+  args: [
+    '--enable-gpu',
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    `--use-file-for-fake-audio-capture=${join(home, 'voice.wav')}`,
+    ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []),
+  ],
 });
 
 let failed = 0;
@@ -64,118 +100,268 @@ const potBox = () => {
   return out;
 };
 
-async function layout(width, height) {
-  const page = await open('&fired', width, height),
-    size = `${width}×${height}`;
-  const over = [],
-    outside = [];
-  for (let i = 0; i < 6; i++) {
-    await page.evaluate(i => {
-      app.choose(i);
-      app.step(5); // 5초를 한 번에. 안에서는 잘게 나눠 계산하고 마지막 장면만 그린다
-    }, i);
-    const pot = await page.evaluate(potBox);
-    const boxes = await page.$$eval('h1, main button', list =>
-      list.map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom]),
-    );
-    if (boxes.some(b => b[0] < pot[2] && b[2] > pot[0] && b[1] < pot[3] && b[3] > pot[1])) over.push(i);
-    if (pot[0] < 0 || pot[1] < 0 || pot[2] > width || pot[3] > height || boxes.some(b => b[0] < 0 || b[2] > width || b[3] > height))
-      outside.push(i);
-  }
-  ok(`${size}: 글자와 단추가 어느 그릇도 가리지 않음`, !over.length, over.join());
-  ok(`${size}: 그릇과 단추가 모두 화면 안`, !outside.length, outside.join());
-  ok(`${size}: 누르는 곳이 44px 이상`, await page.$$eval('main button', l => l.every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44)));
-  // 글자 뒤의 실제 화면 색으로 대비를 잰다
-  const places = await page.$$eval('h1, #state button', list =>
-    list.map(e => {
-      const r = e.getBoundingClientRect(),
-        s = getComputedStyle(e);
+const PHASE = name => `app.state().phase === '${name}'`;
+const texts = () =>
+  [...document.querySelectorAll('main > .shown :is(h1, p, button, a)')]
+    .filter(e => !e.classList.contains('away') && e.offsetWidth && e.textContent.trim())
+    .map(e => {
+      const r = e.getBoundingClientRect();
       return {
         name: e.textContent.trim(),
-        box: { x: r.x, y: r.y, width: r.width, height: r.height },
-        color: s.color.match(/[\d.]+/g).map(Number),
-        opacity: +s.opacity,
+        button: e.matches('button, a'),
+        box: [r.left, r.top, r.right, r.bottom],
+        color: getComputedStyle(e)
+          .color.match(/[\d.]+/g)
+          .map(Number),
       };
-    }),
-  );
-  await page.addStyleTag({ content: 'main > * { visibility: hidden }' });
-  const shot = (await page.screenshot({ type: 'png' })).toString('base64');
-  const worst = await page.evaluate(
-    async ([shot, places]) => {
-      const image = new Image();
-      image.src = `data:image/png;base64,${shot}`;
-      await image.decode();
-      const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
-      c.drawImage(image, 0, 0);
-      const light = rgb =>
-        [0.2126, 0.7152, 0.0722].reduce(
-          (s, w, i) => s + w * (v => (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))(rgb[i] / 255),
-          0,
-        );
-      return places.map(({ name, box, color, opacity }) => {
-        const d = c.getImageData(box.x, box.y, box.width, box.height).data,
-          all = [];
-        for (let i = 0; i < d.length; i += 4 * 7) {
-          const back = [d[i], d[i + 1], d[i + 2]],
-            a = light(back),
-            b = light(color.map((v, k) => v * opacity + back[k] * (1 - opacity)));
-          all.push((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
-        }
-        return [name, all.sort((x, y) => x - y)[Math.floor(all.length * 0.02)]];
-      });
-    },
-    [shot, places],
-  );
-  for (const [name, value] of worst) ok(`${size}: '${name}' 글자 대비 4.5 이상`, value >= 4.5, value.toFixed(1));
+    });
+
+async function layout(width, height) {
+  const page = await open('', width, height),
+    size = `${width}×${height}`;
+  await page.addStyleTag({ content: '*, *::after { transition: none !important }' });
+  async function look(name) {
+    const pot = await page.evaluate(potBox),
+      list = await page.evaluate(texts);
+    const hit = list.filter(({ box: b }) => b[0] < pot[2] && b[2] > pot[0] && b[1] < pot[3] && b[3] > pot[1]).map(t => t.name),
+      out = list.filter(({ box: b }) => b[0] < 0 || b[1] < 0 || b[2] > width || b[3] > height).map(t => t.name),
+      tiny = list.filter(({ box: b, button }) => button && (b[2] - b[0] < 44 || b[3] - b[1] < 44)).map(t => t.name);
+    if (pot[0] < 0 || pot[1] < 0 || pot[2] > width || pot[3] > height) out.push('그릇');
+    // 글자 뒤의 실제 화면 색으로 대비를 잰다
+    await page.evaluate("document.querySelectorAll('main > div').forEach(d => (d.style.visibility = 'hidden'))");
+    const shot = (await page.screenshot({ type: 'png' })).toString('base64');
+    await page.evaluate("document.querySelectorAll('main > div').forEach(d => (d.style.visibility = ''))");
+    const pale = await page.evaluate(
+      async ([shot, list]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${shot}`;
+        await image.decode();
+        const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
+        c.drawImage(image, 0, 0);
+        const light = rgb =>
+          [0.2126, 0.7152, 0.0722].reduce(
+            (s, w, i) => s + w * (v => (v <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))(rgb[i] / 255),
+            0,
+          );
+        return list.flatMap(({ name, box: [x, y, x1, y1], color }) => {
+          const d = c.getImageData(x, y, x1 - x, y1 - y).data,
+            all = [];
+          for (let i = 0; i < d.length; i += 28) {
+            const a = light([d[i], d[i + 1], d[i + 2]]),
+              b = light(color);
+            all.push((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05));
+          }
+          const worst = all.sort((a, b) => a - b)[Math.floor(all.length * 0.02)];
+          return worst < 4.5 ? [`${name} ${worst.toFixed(1)}`] : [];
+        });
+      },
+      [shot, list],
+    );
+    ok(`${size} ${name}: 글자가 그릇을 가리지 않고, 화면 안이고, 44px 이상이고, 잘 읽힘`, list.length && ![...hit, ...out, ...tiny, ...pale].length, [hit, out, tiny, pale].map(l => l.join()).join(' | ')); // prettier-ignore
+  }
+  await page.evaluate(() => app.step(4));
+  await look('시작');
+  await page.click('#touch');
+  await page.evaluate(() => app.step(3));
+  await look('손으로 빚기');
+  for (const [i, fired] of [
+    [2, false],
+    [3, false],
+    [3, true],
+    [5, true],
+  ]) {
+    // prettier-ignore
+    await page.evaluate(([i, fired]) => (app.become(i), app.bake(fired), app.step(6)), [i, fired]);
+    await look(`${fired ? '구운 뒤' : '손질'} ${i}`);
+  }
   ok(`${size}: 밖으로 나가는 요청 없음`, !page.outside.length, page.outside.join());
   await page.close();
 }
 
-async function motion() {
-  const page = await open('&shape=0', 900, 600);
-  const jump = await page.evaluate(() => {
-    const at = () => [app.now.H, ...app.now.R, app.camera.position.x, app.camera.position.y, app.camera.position.z];
-    let was = at(),
-      most = 0;
-    for (const i of [3, 2, 5, 1])
-      for (let k = 0; k < (i === 5 ? 20 : 150); k++) {
-        // 5번은 다 바뀌기 전에 끼어든다
-        if (!k) app.choose(i);
-        app.step(1 / 60);
-        const now = at();
-        now.forEach((v, j) => (most = Math.max(most, Math.abs(v - was[j]))));
-        was = now;
-      }
-    return most;
+// 가짜 마이크로 처음부터 끝까지
+async function byVoice() {
+  const page = await open('', 900, 600, {
+    before: page =>
+      page.addInitScript(() => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        window.asked = 0;
+        navigator.mediaDevices.getUserMedia = async want => {
+          window.asked++;
+          window.want = want;
+          return (window.stream = await get(want));
+        };
+      }),
   });
-  ok('모양과 카메라가 한 장면에 크게 튀지 않음', jump < 0.9, `가장 큰 움직임 ${jump.toFixed(2)}cm`);
-  const end = await page.evaluate(() => {
-    app.step(7);
-    return Math.max(...app.now.R.map((r, i) => Math.abs(r - app.shapes[1].R[i])));
+  await page.waitForTimeout(500);
+  ok('누르기 전에는 마이크를 요청하지 않음', (await page.evaluate('asked')) === 0);
+  await page.click('#speak');
+  await page.waitForFunction(PHASE('listen'), null, { timeout: 8000 });
+  const want = await page.evaluate('want.audio');
+  ok('소리를 고치는 세 기능을 끄고 받음', !want.echoCancellation && !want.noiseSuppression && !want.autoGainControl);
+  // 장면마다 그릇과 카메라를 적어, 갑자기 튀거나 잘못된 숫자가 없는지 본다
+  await page.evaluate(() => {
+    window.log = { leap: 0, broken: 0, tall: 0 };
+    let was = null;
+    const f = () => {
+      const s = [app.now.H, app.now.floor, ...app.now.R, ...app.now.T, ...app.camera.position];
+      if (!s.every(Number.isFinite) || !Number.isFinite(app.U.uRmax.value)) log.broken++;
+      if (was) log.leap = Math.max(log.leap, ...s.map((v, i) => Math.abs(v - was[i])));
+      log.tall = Math.max(log.tall, app.now.H);
+      was = s;
+      requestAnimationFrame(f);
+    };
+    f();
   });
-  ok('끝나면 고른 모양에 정확히 멈춤', end < 0.01);
+  await page.waitForFunction('app.state().seconds > 0.6', null, { timeout: 8000 });
+  ok('소리가 나면 안내가 사라짐', await page.evaluate("document.getElementById('hint').classList.contains('away')"));
+  await page.waitForFunction(PHASE('tidy'), null, { timeout: 8000 });
+  ok('끝나면 마이크가 완전히 꺼짐', (await page.evaluate('stream.getTracks().map(t => t.readyState).join()')) === 'ended');
+  await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
+  await page.waitForTimeout(400);
+  const log = await page.evaluate('log');
+  ok('빚는 내내 잘못된 숫자가 없음', !log.broken, `${log.broken}`);
+  ok('빚는 내내 크게 튀지 않음', log.leap < 1.2, `한 장면에 최대 ${log.leap.toFixed(2)}cm`);
+  ok('흙이 솟음', log.tall > 11, `${log.tall.toFixed(1)}cm`);
+  await page.click('#fire');
+  await page.waitForFunction(PHASE('fired'));
+  await page.evaluate(() => app.step(6));
+  ok('구우면 청자', await page.evaluate('app.state().glaze === 1'));
+  await page.click('#anew');
+  await page.evaluate(() => app.step(6));
+  ok('새로 빚기는 처음 흙덩이로', await page.evaluate("app.state().phase === 'start' && app.now.H < 7 && app.state().glaze === 0"));
+  ok('목소리로 빚는 동안에도 밖으로 나가는 요청 없음', !page.outside.length, page.outside.join());
+  await page.close();
+}
 
-  await page.evaluate(() => app.bake(true));
-  await page.evaluate(() => void app.step(5));
-  ok('굽기가 끝나면 청자', await page.evaluate('app.state().glaze === 1'));
-  const held = await page.evaluate(() => {
-    let least = 1;
-    for (let k = 0; k < 60; k++) (app.step(1 / 60), (least = Math.min(least, app.state().glaze)));
-    return least;
+// 소리가 난 순간부터 흙이 움직일 때까지
+async function delay() {
+  const page = await open('', 700, 450);
+  const times = await page.evaluate(async () => {
+    const context = new AudioContext(),
+      out = context.createMediaStreamDestination(),
+      tone = context.createOscillator(),
+      gain = context.createGain();
+    tone.type = 'sawtooth';
+    tone.frequency.value = 180;
+    gain.gain.value = 0;
+    tone.connect(gain).connect(out);
+    tone.start();
+    const list = [];
+    for (let n = 0; n < 4; n++) {
+      navigator.mediaDevices.getUserMedia = async () => out.stream.clone();
+      app.renew();
+      app.step(4);
+      document.getElementById('speak').click();
+      while (app.state().phase !== 'listen') await new Promise(d => setTimeout(d, 20));
+      await new Promise(d => setTimeout(d, 1100));
+      const rest = app.now.H,
+        from = performance.now();
+      gain.gain.value = 0.2;
+      while (app.now.H < rest + 0.12 && performance.now() - from < 2000) await new Promise(requestAnimationFrame);
+      list.push(performance.now() - from);
+      gain.gain.value = 0;
+    }
+    return list;
   });
-  ok('다 구워진 뒤에는 색이 흔들리지 않음', held === 1);
-  const spin = () => page.evaluate('app.U.spin.value');
-  const before = await spin();
-  await page.mouse.move(380, 300);
+  const usual = times.sort((a, b) => a - b)[2];
+  ok('소리가 나고 150ms 안에 흙이 솟음(가짜 마이크의 지연 포함)', usual < 150, times.map(t => t.toFixed(0)).join('·') + 'ms');
+  await page.close();
+}
+
+async function byHand() {
+  const refuse = page =>
+    page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('no', 'NotAllowedError');
+      };
+    });
+  const page = await open('', 390, 700, { before: refuse });
+  await page.click('#speak');
+  await page.waitForFunction(PHASE('hands'));
+  ok('마이크를 거절하면 손으로 이어짐', (await page.textContent('#hint')) === '마이크 없이 손으로 빚어요');
+  await page.mouse.move(180, 420);
   await page.mouse.down();
-  await page.mouse.move(460, 300, { steps: 8 });
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.move(180 + i, 420 - i * 5);
+    await page.waitForTimeout(12);
+  }
   await page.mouse.up();
-  const after = await spin();
-  ok('끌면 그릇이 따라 돎', before - after > 0.5, `${(before - after).toFixed(2)}rad`);
-  await page.mouse.move(380, 300);
-  await page.mouse.wheel(0, -900);
-  await page.waitForTimeout(700);
-  ok('가까이 가면 글자가 비킴', await page.evaluate("document.body.classList.contains('close')"));
+  await page.waitForTimeout(300);
+  const [tall, top] = await page.evaluate('[app.now.H, app.now.R[120]]');
+  ok('끌어 올리면 솟고 오른쪽으로 가면 넓어짐', tall > 11 && top > 5.9, `키 ${tall.toFixed(1)}cm, 입구 ${top.toFixed(1)}cm`);
+  await page.click('#finish');
+  await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
+  await page.keyboard.press('Escape');
+  ok('Esc로 처음으로', await page.evaluate(PHASE('start')));
+  // 키보드만으로
+  await page.focus('#touch');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(PHASE('hands'));
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(900);
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('ArrowLeft');
+  await page.keyboard.up('ArrowUp');
+  const high = await page.evaluate('app.now.H');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
+  ok('키보드만으로 빚기', high > 10, `${high.toFixed(1)}cm`);
+  // 끌어서 돌려 보기
+  await page.waitForTimeout(300);
+  const before = await page.evaluate('app.U.spin.value');
+  await page.mouse.move(150, 250);
+  await page.mouse.down();
+  await page.mouse.move(230, 250, { steps: 8 });
+  const after = await page.evaluate('app.U.spin.value');
+  await page.mouse.up();
+  ok('다 빚은 뒤 끌면 돎', before - after > 0.4, `${(before - after).toFixed(2)}rad`);
+  await page.close();
+}
+
+// 답이 없는 허락 창, 늦게 온 허락, 조용한 사람, 탭 이동
+async function waiting() {
+  const page = await open('', 700, 450, {
+    before: page =>
+      page.addInitScript(() => {
+        const get = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = () =>
+          new Promise(done => (window.allow = async () => done((window.stream = await get({ audio: true })))));
+      }),
+  });
+  await page.click('#speak');
+  await page.evaluate(() => app.step(9));
+  const early = await page.isVisible('#instead');
+  await page.evaluate(() => app.step(2));
+  ok(
+    '10초 동안 답이 없으면 손으로 빚기를 보여 줌',
+    !early && (await page.evaluate("!document.getElementById('instead').classList.contains('away')")),
+  );
+  await page.click('#instead');
+  await page.evaluate('allow()');
+  await page.waitForTimeout(500);
+  ok(
+    '늦게 온 허락은 바로 끔',
+    await page.evaluate("app.state().phase === 'hands' && stream.getTracks().every(t => t.readyState === 'ended')"),
+  );
+  await page.evaluate(() => {
+    app.renew();
+    const quiet = new AudioContext().createMediaStreamDestination().stream;
+    window.quiet = quiet;
+    navigator.mediaDevices.getUserMedia = async () => quiet;
+    document.getElementById('speak').click();
+  });
+  await page.waitForFunction(PHASE('listen'));
+  await page.evaluate(() => app.step(9));
+  ok('8초 동안 조용하면 다시 권함', (await page.textContent('#hint')) === '조금 더 가까이에서 말해 보세요');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  ok(
+    '다른 탭으로 가면 마이크가 꺼짐',
+    await page.evaluate("quiet.getTracks().every(t => t.readyState === 'ended') && app.state().phase === 'start'"),
+  );
   await page.close();
 }
 
@@ -213,8 +399,11 @@ async function trouble() {
 
 const guard = f => f.catch(e => ok(e.message.split('\n')[0], false));
 await Promise.all([guard(layout(1440, 900)), guard(layout(390, 844)), guard(layout(375, 667))]);
-await Promise.all([guard(motion()), guard(trouble())]);
+await Promise.all([guard(byVoice()), guard(byHand())]);
+await Promise.all([guard(waiting()), guard(trouble())]);
+await guard(delay()); // 시간을 재는 것은 혼자
 await browser.close();
 server.close();
+await rm(home, { recursive: true });
 console.log(failed ? `${failed}개 실패` : '모두 통과');
 process.exit(failed ? 1 : 0);

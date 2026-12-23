@@ -73,75 +73,98 @@ canvas:focus-visible {
 canvas:focus-visible {
   outline-offset: -4px;
 }
-#state {
+main {
+  display: grid;
+}
+main > div {
+  grid-area: 1/1;
+  align-self: center;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+}
+main > div.shown {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.9s 0.35s,
+    visibility 0s;
+}
+p {
+  margin: 0;
+}
+.acts {
   display: flex;
-  gap: 22px;
+  gap: 28px;
 }
-#state button {
+.acts button,
+.acts a {
   position: relative;
-  font-size: 16px;
-  opacity: 0.92;
-  transition: opacity 0.4s;
+  font-size: 18px;
+  line-height: 44px;
+  color: inherit;
+  text-decoration: none;
+  pointer-events: auto;
+  white-space: nowrap;
+  transition: opacity 0.5s;
 }
-#state button::after {
+.acts button::after,
+.acts a::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 8px;
+  bottom: 7px;
   height: 1px;
   background: currentColor;
-  transform: scaleX(0);
   transform-origin: left;
-  transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-#state button[aria-pressed='true'] {
-  opacity: 1;
+.acts .away {
+  opacity: 0;
+  visibility: hidden;
 }
-#state button[aria-pressed='true']::after {
-  transform: scaleX(1);
+.small {
+  font-size: 14px;
 }
-#shapes {
-  display: flex;
-  gap: 2px;
+#instead,
+#finish {
+  grid-area: 1/1;
 }
-#shapes button {
-  width: 48px;
-  height: 56px;
+.acts:has(#finish) {
   display: grid;
-  place-items: center;
+  justify-items: start;
 }
-#shapes svg {
-  width: 34px;
-  height: 37px;
-  overflow: visible;
+#hint {
+  min-height: 1.6em;
+  font:
+    400 clamp(21px, 1.75vw, 27px)/1.6 'Apple Myungjo',
+    AppleMyungjo,
+    'Noto Serif KR',
+    'Noto Serif CJK KR',
+    'Nanum Myeongjo',
+    Batang,
+    serif;
+  word-break: keep-all;
+  transition: opacity 0.6s;
 }
-#shapes polygon {
-  fill: currentColor;
-  fill-opacity: 0;
-  stroke: currentColor;
-  stroke-width: 0.75;
-  stroke-linejoin: round;
-  opacity: 0.8;
-  transition:
-    fill-opacity 0.6s,
-    opacity 0.4s;
-}
-#shapes button[aria-pressed='true'] polygon {
-  fill-opacity: 0.88;
-  opacity: 1;
+#hint.away {
+  opacity: 0;
 }
 @media (hover: hover) {
-  #state button:hover {
-    opacity: 1;
+  .acts button:hover::after,
+  .acts a:hover::after {
+    transform: scaleX(0.35);
   }
-  #shapes button:hover polygon {
-    fill-opacity: 0.25;
-    opacity: 1;
-  }
-  #shapes button[aria-pressed='true']:hover polygon {
-    fill-opacity: 0.88;
-  }
+}
+/* 빚는 중에는 화면 전체가 손이다. 테두리로 가두지 않는다 */
+.shaping canvas:focus-visible {
+  outline: none;
+}
+.shaping canvas {
+  cursor: ns-resize;
 }
 /* 가로 화면: 글은 오른쪽 빈 벽에 */
 @media (min-aspect-ratio: 105/100) {
@@ -150,11 +173,11 @@ canvas:focus-visible {
     top: 50%;
     transform: translateY(-54%);
   }
-  #state {
-    margin: 30px 0 14px;
+  .acts {
+    margin: 26px 0 6px;
   }
-  #shapes {
-    margin-left: -7px;
+  #hint {
+    max-width: 27vw;
   }
 }
 /* 세로 화면: 그릇은 위, 글과 단추는 아래 */
@@ -180,8 +203,17 @@ canvas:focus-visible {
   h1 br {
     display: none;
   }
-  #state {
-    margin: 8px 0 4px;
+  main > div {
+    align-self: end;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+    padding: 0 20px;
+  }
+  .acts,
+  .acts:has(#finish) {
+    margin: 12px 0 4px;
+    justify-items: center;
   }
 }
 #sorry {

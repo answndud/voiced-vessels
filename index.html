@@ -12,11 +12,23 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<canvas id="view" tabindex="0" role="img" aria-label="아침 햇빛이 드는 창가, 물레 위의 그릇. 화살표 키로 돌려 볼 수 있습니다"></canvas>
-<main>
-  <h1>목소리로<br> 빚는 그릇</h1>
-  <div id="state" role="group" aria-label="상태"><button type="button">젖은 흙</button><button type="button">구운 청자</button></div>
-  <div id="shapes" role="group" aria-label="그릇 모양"></div>
+<canvas id="view" tabindex="0" role="img" aria-label="아침 햇빛이 드는 창가, 물레 위의 흙. 화살표 키로 돌려 볼 수 있습니다"></canvas>
+<main data-phase="start">
+  <div data-for="start">
+    <h1>목소리로<br> 빚는 그릇</h1>
+    <div class="acts"><button type="button" id="speak">목소리로 빚기</button><button type="button" id="touch">손으로 빚기</button></div>
+    <p class="small">목소리는 이 기기 밖으로 나가지 않습니다</p>
+  </div>
+  <div data-for="ask listen hands">
+    <p id="hint" role="status"></p>
+    <div class="acts"><button type="button" id="instead">손으로 빚기</button><button type="button" id="finish">다 빚었어요</button><a id="outside" hidden>다른 브라우저로 열기</a></div>
+  </div>
+  <div data-for="done">
+    <div class="acts"><button type="button" id="redo">다시 빚기</button><button type="button" id="fire">이대로 굽기</button></div>
+  </div>
+  <div data-for="fired">
+    <div class="acts"><button type="button" id="anew">새로 빚기</button></div>
+  </div>
 </main>
 <div id="sorry" role="alert" hidden><p></p><button type="button">다시 열기</button></div>
 <noscript>이 작품을 보려면 자바스크립트를 켜 주세요.</noscript>

@@ -383,7 +383,7 @@ export function createDust(U, count) {
       blending: THREE.AdditiveBlending,
       uniforms: { ...U, dot_: { value: 1 } },
       vertexShader: `${LIGHT} uniform float dot_; out float vA; void main(){ float k=position.x*3.1+position.z*7.7; vec3 p=position+vec3(sin(time*.11+k)*4.+sin(time*.43+k*2.)*.7,sin(time*.17+k*1.7)*3.,cos(time*.13+k*.7)*4.);
-        vec4 q=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*q; float s=(.10+.13*fract(k*13.7))*dot_/-q.z, m=max(s,1.6); vA=sunbeam(p)*min(1.,s*s/(m*m))*(.55+.45*sin(time*.9+k*5.)); gl_PointSize=m; }`,
+        vec4 q=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*q; float s=(.10+.13*fract(k*13.7))*dot_/-q.z, m=max(s,2.8); vA=sunbeam(p)*min(1.,s*s/(m*m))*(.55+.45*sin(time*.9+k*5.)); gl_PointSize=m; }`,
       fragmentShader: `precision mediump float; in float vA; layout(location=0) out vec4 o; void main(){ float d=length(gl_PointCoord-.5)*2.; o=vec4(vec3(1.,.9,.75)*vA*3.2*smoothstep(1.,.1,d),1.); }`,
     }),
   );

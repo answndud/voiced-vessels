@@ -1,7 +1,9 @@
-// 1단계: 창가의 물레와 그릇 하나. 모양 여섯 개와 두 상태를 바꿔 보고, 끌어서 돌려 본다.
+// 흐름과 움직임: 시작 → 빚기(목소리, 손) → 손질 → 굽기. 카메라와 흙은 언제나 이어져 움직인다.
 import * as THREE from 'three';
 import { camera, canvas, currentScale, draw, prepareLight, renderer, resize, shadeUnder, skip, small, tune } from './stage.js';
-import { ROWS, SAMPLES, section, vessel } from './shape.js';
+import { createHands } from './hands.js';
+import { createTake, openMic, SHORTEST, voiceOf } from './listen.js';
+import { floorOf, rising, ROWS, SAMPLES, vessel } from './shape.js';
 import { noisePixels } from './light.js';
 import { createDust, createStudio } from './studio.js';
 import { createVessel } from './vessel.js';
@@ -47,18 +49,53 @@ scene.matrixWorldAutoUpdate = false;
 
 /* ---------- 흙의 움직임 ---------- */
 // 높이마다 용수철이 하나씩 있다. 손길이 아래에서 위로 지나가면 그 높이부터 새 모양으로 끌려간다
-const shapes = SAMPLES.map(vessel);
-let chosen = 0,
-  goal = shapes[0];
-const now = { H: goal.H, R: goal.R.slice(), T: goal.T.slice(), W: goal.W.slice(), B: goal.B.slice(), lean: goal.lean.slice() };
+const shapes = SAMPLES.map(vessel),
+  lump = rising(0);
+let goal = lump;
+const copy = g => ({ H: g.H, R: g.R.slice(), T: g.T.slice(), W: g.W.slice(), B: g.B.slice(), lean: g.lean.slice(), floor: floorOf(g) });
+const now = copy(goal);
 const speed = { H: 0, R: new Float64Array(ROWS), T: new Float64Array(ROWS) };
 let hand = 9, // 손길이 지나간 높이. 1을 넘으면 끝
   from = null,
   fired = false,
   glaze = 0, // 구워진 정도
   trim = 0,
-  settled = false;
+  settled = false,
+  breathing = 0,
+  pulse = 0;
 
+// 빚는 중에는 소리와 손이 정한 모양을 바로 따라간다. 용수철보다 빨라 늦게 느껴지지 않는다
+function follow(dt) {
+  const k = 1 - Math.exp(-dt * 26),
+    slow = 1 - Math.exp(-dt * 14);
+  const to = goal;
+  now.H += (to.H - now.H) * k;
+  now.floor += (floorOf(to) - now.floor) * k;
+  for (let i = 0; i < ROWS; i++) {
+    now.R[i] += (to.R[i] - now.R[i]) * k;
+    now.T[i] += (to.T[i] - now.T[i]) * slow;
+    now.W[i] += (to.W[i] - now.W[i]) * slow;
+    now.B[i] += (to.B[i] - now.B[i]) * slow;
+    speed.R[i] = speed.T[i] = 0;
+  }
+  speed.H = 0;
+  for (let i = 0; i < 4; i++) now.lean[i] += (to.lean[i] - now.lean[i]) * (1 - Math.exp(-dt * 3));
+  glaze = Math.max(0, glaze - dt / 0.55);
+  trim += (0 - trim) * (1 - Math.exp(-dt * 4));
+  settled = false;
+}
+function show() {
+  U.wet.value = 1 - ease(clamp(glaze * 2.4, 0, 1));
+  // 듣고 있을 때는 숨 쉬듯 조금 부풀고, 소리가 들리는 순간 맨 위부터 떨린다
+  let seen = now;
+  if (breathing > 0.001 || pulse > 0.001) {
+    const swell = breathing * 0.011 * Math.sin(U.time.value * 2.3);
+    seen = { ...now, H: now.H * (1 - swell * 0.7), R: now.R.map((r, i) => r * (1 + swell + 0.05 * pulse * (i / (ROWS - 1)) ** 5)) };
+  }
+  // 색은 위에서부터 드러난다
+  pot.update(seen, ease(trim), (h, inside) => ease(clamp(glaze * 1.75 - (inside ? 0.35 + 0.4 * (1 - h) : 0.75 * (1 - h)), 0, 1)));
+  shadeUnder(U);
+}
 function settle(dt) {
   const moving = hand < 2.2;
   if (moving) hand += dt / 1.05;
@@ -90,6 +127,8 @@ function settle(dt) {
     now.B[i] += (goal.B[i] - now.B[i]) * k;
     motion += Math.abs(speed.R[i]) * 0.05 + Math.abs(now.R[i] - goal.R[i]) * 0.05;
   }
+  now.floor +=
+    (mix(from ? from.floor : floorOf(goal), floorOf(goal), ease(clamp(hand / 1.2, 0, 1))) - now.floor) * (1 - Math.exp(-dt * 12));
   for (let i = 0; i < 4; i++) now.lean[i] += (goal.lean[i] - now.lean[i]) * (1 - Math.exp(-dt * 3));
   const to = fired && hand > 1.75 ? 1 : 0;
   if (to > glaze) glaze = Math.min(to, glaze + dt / 2.6);
@@ -99,24 +138,14 @@ function settle(dt) {
   if (resting && settled) return false;
   settled = resting;
   if (resting) trim = to;
-  U.wet.value = 1 - ease(clamp(glaze * 2.4, 0, 1));
-  // 색은 위에서부터 드러난다
-  pot.update(now, ease(trim), (h, inside) => ease(clamp(glaze * 1.75 - (inside ? 0.35 + 0.4 * (1 - h) : 0.75 * (1 - h)), 0, 1)));
-  shadeUnder(U);
   return true;
 }
-function choose(i) {
-  chosen = i;
-  goal = shapes[i];
-  from = { H: now.H, R: now.R.slice(), T: now.T.slice() };
+// 손길이 한 번 지나가며 다른 모양이 된다
+function become(shape) {
+  goal = shape;
+  from = copy(now);
   hand = -0.12;
   settled = false;
-  mark();
-}
-function bake(on) {
-  fired = on;
-  settled = false;
-  mark();
 }
 
 /* ---------- 카메라 ---------- */
@@ -125,11 +154,12 @@ const cam = { pitch: 11.5, toPitch: 11.5, zoom: 1, toZoom: 1, size: 0, tall: 0, 
 function frame(dt, snap) {
   const k = (rate, jump = snap) => (jump ? 1 : 1 - Math.exp(-dt * rate));
   const wide = camera.aspect > 1.05,
-    tall = goal.H,
+    making = phase === 'listen' || phase === 'hands',
+    tall = phase === 'start' ? 19 : making ? Math.max(12, goal.H + 1.6) : goal.H,
     broad = Math.max(...goal.R) * 2;
   // 작은 그릇에는 조금 다가가되, 크기의 차이는 남긴다
-  cam.size += (mix(24, Math.max(tall, broad * 0.86), 0.55) - cam.size) * k(1.7);
-  cam.tall += (tall - cam.tall) * k(1.9);
+  cam.size += (mix(phase === 'start' ? 24 : 21.5, Math.max(tall, broad * 0.86), 0.58) - cam.size) * k(1.7);
+  cam.tall += ((phase === 'start' ? 15 : tall) - cam.tall) * k(1.9);
   cam.pitch += (cam.toPitch - cam.pitch) * k(7);
   cam.zoom += (cam.toZoom - cam.zoom) * k(6);
   cam.px += (cam.toX - cam.px) * k(2);
@@ -159,8 +189,12 @@ function frame(dt, snap) {
 let turning = 0.9,
   drag = null;
 const fingers = new Map();
+// 화면의 점 → 그릇이 선 자리에서 잰 cm
+const onClay = e => [e.clientX, e.clientY].map(v => (v * 2 * cam.d * Math.tan((camera.fov / 2) * DEG)) / innerHeight);
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
+  if (phase === 'listen') return finish(); // 화면을 누르면 끝난다
+  if (phase === 'hands') return hands.down(...onClay(e));
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0, gap: 0 };
   document.body.classList.add('holding');
@@ -170,6 +204,7 @@ canvas.addEventListener('pointermove', e => {
     cam.toX = (e.clientX / innerWidth) * 2 - 1;
     cam.toY = (e.clientY / innerHeight) * 2 - 1;
   }
+  if (phase === 'hands' && !drag) return hands.move(...onClay(e), e.timeStamp / 1000);
   if (!drag || !fingers.has(e.pointerId)) return;
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (fingers.size > 1) {
@@ -194,6 +229,7 @@ canvas.addEventListener('pointermove', e => {
   drag.t = e.timeStamp;
 });
 const release = e => {
+  if (phase === 'hands') hands.up();
   fingers.delete(e.pointerId);
   if (fingers.size) {
     const [[x, y]] = fingers.values();
@@ -208,8 +244,9 @@ canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 const zoom = f => (cam.toZoom = clamp(cam.toZoom * f, 0.85, 3.2));
 canvas.addEventListener('wheel', e => (e.preventDefault(), zoom(Math.exp(-clamp(e.deltaY, -80, 80) * 0.0035))), { passive: false });
-canvas.addEventListener('dblclick', () => (cam.toZoom = cam.toZoom > 1.3 ? 1 : 2));
+canvas.addEventListener('dblclick', () => phase !== 'hands' && phase !== 'listen' && (cam.toZoom = cam.toZoom > 1.3 ? 1 : 2));
 canvas.addEventListener('keydown', e => {
+  if (phase === 'hands') return;
   const act = { ArrowLeft: () => (turning = 2), ArrowRight: () => (turning = -2), ArrowUp: () => (cam.toPitch = clamp(cam.toPitch + 6, 4, 52)), ArrowDown: () => (cam.toPitch = clamp(cam.toPitch - 6, 4, 52)), '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2) }[e.key]; // prettier-ignore
   if (act) {
     act();
@@ -217,42 +254,186 @@ canvas.addEventListener('keydown', e => {
   }
 });
 
-/* ---------- 단추 ---------- */
-const list = document.getElementById('shapes'),
-  states = [...document.querySelectorAll('#state button')];
-SAMPLES.forEach((s, i) => {
-  const b = document.createElement('button'),
-    c = section(shapes[i]),
-    pts = [];
-  for (let k = 0; k < 160; k += 3) pts.push([c.r[k], c.y[k]]);
-  const line = [...pts, ...pts.toReversed().map(([r, y]) => [-r, y])]
-    .map(([r, y]) => `${(r + 13).toFixed(1)},${(27.5 - y).toFixed(1)}`)
-    .join(' ');
-  b.type = 'button';
-  b.setAttribute('aria-label', s.name);
-  b.innerHTML = `<svg viewBox="0 0 26 28.5" aria-hidden="true"><polygon points="${line}"/></svg>`;
-  b.onclick = () => choose(i);
-  list.append(b);
-});
-states.forEach((b, i) => (b.onclick = () => bake(i === 1)));
-function mark() {
-  [...list.children].forEach((b, i) => b.setAttribute('aria-pressed', i === chosen));
-  states.forEach((b, i) => b.setAttribute('aria-pressed', (i === 1) === fired));
+/* ---------- 흐름 ---------- */
+// start 흙덩이 → ask 마이크를 기다림 → listen / hands 빚기 → tidy 손질 → done → fired
+const main = document.querySelector('main'),
+  $ = id => document.getElementById(id);
+let phase = 'start',
+  mic = null,
+  take = null, // 지금까지 들은 것
+  hands = null,
+  grown = null, // 손질할 때: { t, laid, to, u }
+  waited = 0, // 이 단계에서 지난 시간
+  turnOf = 0; // 늦게 도착한 마이크 허락을 가려낸다
+function enter(next) {
+  phase = next;
+  waited = 0;
+  main.dataset.phase = next;
+  for (const box of main.children) box.classList.toggle('shown', box.dataset.for.split(' ').includes(next));
+  document.body.classList.toggle('shaping', next === 'hands');
+  canvas.setAttribute(
+    'aria-label',
+    next === 'hands'
+      ? '손으로 빚는 중. 위쪽 화살표로 올리고 좌우 화살표로 폭을 바꾸고 Enter로 끝냅니다'
+      : '아침 햇빛이 드는 창가, 물레 위의 흙. 화살표 키로 돌려 볼 수 있습니다',
+  );
+  if (next === 'listen' || next === 'hands') {
+    cam.toZoom = 1;
+    canvas.focus({ preventScroll: true });
+  }
 }
+function say(text) {
+  if (text) $('hint').textContent = text;
+  $('hint').classList.toggle('away', !text);
+}
+const offer = (id, on) => $(id).classList.toggle('away', !on);
+function hush() {
+  mic?.close();
+  mic = null;
+  turnOf++;
+}
+async function speak() {
+  hush();
+  const mine = turnOf;
+  enter('ask');
+  offer('instead', false);
+  offer('finish', false);
+  $('outside').hidden = true;
+  say('마이크를 허락해 주세요');
+  try {
+    const opened = await openMic(hear, () => phase === 'listen' && finish());
+    if (mine !== turnOf) return opened.close();
+    mic = opened;
+  } catch {
+    if (mine !== turnOf) return;
+    // 카카오톡 안에서는 마이크가 막히기도 한다. 이 주소는 공식 보장이 없어 있으면 좋은 것으로만 둔다
+    if (/KAKAOTALK/i.test(navigator.userAgent)) {
+      $('outside').href = `kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`;
+      $('outside').hidden = false;
+    }
+    return shapeByHand('마이크 없이 손으로 빚어요');
+  }
+  take = createTake();
+  enter('listen');
+  say('아무 말이나 해 보세요');
+}
+function hear(f) {
+  if (phase !== 'listen') return;
+  pulse = Math.max(pulse, f.level * (f.sounding ? 1 : 0.35));
+  const before = take.seconds;
+  take.add(f);
+  if (!before && take.seconds) {
+    say('');
+    offer('instead', false);
+  }
+  if (take.over) finish();
+}
+const HOW = '누른 채 위로 끌어 올리고, 좌우로 폭을 바꿔 보세요';
+function shapeByHand(first) {
+  hush();
+  hands = createHands();
+  enter('hands');
+  offer('instead', false);
+  offer('finish', false);
+  say(first || HOW);
+}
+// 빚기를 마치고 손질로. 너무 짧으면 처음 흙덩이로
+function finish() {
+  const t = phase === 'listen' ? take.seconds : hands.seconds;
+  if (t < SHORTEST) return phase === 'listen' && !document.hidden ? undefined : renew();
+  grown =
+    phase === 'listen' ? { t, laid: take.laid, to: vessel(voiceOf(take)), u: 0 } : { t, laid: hands.laid, to: vessel(hands.voice()), u: 0 };
+  hush();
+  take = hands = drag = null;
+  enter('tidy');
+}
+function renew() {
+  hush();
+  take = hands = grown = null;
+  fired = false;
+  become(lump);
+  cam.toZoom = 1;
+  cam.toPitch = 11.5;
+  enter('start');
+}
+function bake(on) {
+  fired = on;
+  settled = false;
+  enter(on ? 'fired' : 'done');
+}
+// 흐름에 맞춰 흙이 따라갈 모양을 정한다
+function guide(dt) {
+  waited += dt;
+  breathing += ((phase === 'listen' && !take.seconds ? 1 : 0) - breathing) * (1 - Math.exp(-dt * 3));
+  if (breathing < 0.002) breathing = 0;
+  pulse *= Math.exp(-dt * 9);
+  if (phase === 'ask' && waited > 10) offer('instead', true);
+  if (phase === 'listen') {
+    goal = rising(take.seconds, take.laid);
+    if (!take.seconds && waited > 8 && $('instead').classList.contains('away')) {
+      say('조금 더 가까이에서 말해 보세요');
+      offer('instead', true);
+    }
+  } else if (phase === 'hands') {
+    hands.step(dt, performance.now() / 1000);
+    goal = rising(hands.seconds, hands.laid);
+    if (hands.seconds > SHORTEST) {
+      offer('finish', true);
+      if (hands.seconds > 1) say('');
+    } else if (waited > 2.6 && $('hint').textContent !== HOW) say(HOW);
+  } else if (phase === 'tidy') {
+    grown.u = Math.min(1, grown.u + dt / 1.2);
+    goal = rising(grown.t, grown.laid, grown.to, grown.u);
+    if (grown.u === 1 && waited > 1.5) {
+      goal = grown.to;
+      from = copy(now);
+      hand = 9;
+      grown = null;
+      enter('done');
+    }
+  } else return false;
+  return true;
+}
+$('speak').onclick = speak;
+$('redo').onclick = $('anew').onclick = renew;
+$('touch').onclick = $('instead').onclick = () => shapeByHand();
+$('finish').onclick = finish;
+$('fire').onclick = () => bake(true);
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && phase !== 'start') return renew();
+  if (phase === 'listen' && e.key === 'Enter' && !e.repeat) return finish();
+  if (phase !== 'hands') return;
+  if (e.key === 'Enter' && e.target === canvas && !e.repeat) finish();
+  else if (e.key === 'ArrowUp') hands.held.up = 1;
+  else if (e.key === 'ArrowLeft') hands.held.side = -1;
+  else if (e.key === 'ArrowRight') hands.held.side = 1;
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup', e => {
+  if (!hands) return;
+  if (e.key === 'ArrowUp') hands.held.up = 0;
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') hands.held.side = 0;
+});
+// 전화가 오거나 다른 탭으로 가면 마이크를 끄고, 그때까지의 모양에서 손질로 간다
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return;
+  if (phase === 'listen' || phase === 'hands') finish();
+});
+addEventListener('pagehide', hush);
 
 /* ---------- 진행 ---------- */
 function resized() {
   resize();
   frame(0, true);
 }
-// 주소로 처음 모양과 상태를 고를 수 있다: ?shape=3&fired
+// 검사용: ?shape=3&fired 로 미리 만든 그릇에서 시작한다
 if (still.has('shape')) {
-  chosen = clamp(still.get('shape') | 0, 0, 5);
-  goal = shapes[chosen];
-  Object.assign(now, { H: goal.H, R: goal.R.slice(), T: goal.T.slice(), W: goal.W.slice(), B: goal.B.slice(), lean: goal.lean.slice() });
+  goal = shapes[clamp(still.get('shape') | 0, 0, 5)];
+  Object.assign(now, copy(goal));
 }
 if (still.has('fired')) [fired, glaze, trim, turning] = [true, 1, 1, 0];
-mark();
+enter(fired ? 'fired' : still.has('shape') ? 'done' : 'start');
 scene.add(studio.mesh);
 scene.updateMatrixWorld();
 pot.update(now, trim, () => glaze);
@@ -263,6 +444,7 @@ prepareLight(U, scene, studio.mesh);
 const dust = createDust(U, small ? 60 : 110);
 scene.add(pot.mesh, studio.first, dust);
 settle(0);
+show();
 
 let last = 0;
 function tick(t) {
@@ -278,10 +460,17 @@ function step(sec) {
   // 큰 간격은 잘게 나눠 용수철이 튀지 않게 한다
   const n = Math.max(1, Math.ceil(sec / 0.017));
   let left = n;
-  while (left--) settle(sec / n);
+  let moved = false;
+  while (left--) {
+    if (guide(sec / n)) follow(sec / n);
+    else if (!settle(sec / n) && !breathing) continue;
+    moved = true;
+  }
+  if (moved) show();
   if (!drag) {
-    const busy = hand < 1.5,
-      rest = fired && !busy && glaze > 0.3 ? 0 : busy ? 4.6 : 0.9;
+    const making = phase === 'listen' || phase === 'hands',
+      busy = making || hand < 1.5,
+      rest = fired && !busy && glaze > 0.3 ? 0 : making ? 7 : busy ? 4.6 : 0.9;
     turning += (rest - turning) * (1 - Math.exp(-sec * (busy ? 2.2 : fired ? 1.5 : 0.9)));
     U.spin.value += turning * sec;
   }
@@ -302,18 +491,8 @@ requestAnimationFrame(t => {
 canvas.addEventListener('webglcontextlost', e => (e.preventDefault(), window.trouble?.('그래픽 연결이 끊겼습니다.', true)));
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.app = {
-  skip,
-  pot,
-  studio,
-  U,
-  cam,
-  now,
-  shapes,
-  renderer,
-  choose,
-  bake,
-  step,
+  skip, pot, studio, U, cam, now, shapes, renderer, step, bake, renew, hear, finish, camera,
   scale: currentScale,
-  state: () => ({ chosen, fired, glaze, hand, settled, turning }),
-  camera,
-};
+  become: i => (become(shapes[i]), enter(fired ? 'fired' : 'done')),
+  state: () => ({ phase, fired, glaze, hand, settled, turning, mic: mic?.track.readyState ?? null, seconds: (take || hands)?.seconds ?? null }),
+}; // prettier-ignore
