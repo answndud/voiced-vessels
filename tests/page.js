@@ -174,6 +174,12 @@ async function layout(width, height) {
     await page.evaluate(([i, fired]) => (app.become(i), app.bake(fired), app.step(6)), [i, fired]);
     await look(`${fired ? '구운 뒤' : '손질'} ${i}`);
   }
+  // 가장 넓은 그릇(5)과 가장 밝은 유약에서 꾸미기 메뉴의 두 면을 본다
+  await page.click('#adorn');
+  await page.evaluate(() => app.step(4));
+  await look('꾸미기 색');
+  await page.click('.tabs button:last-child');
+  await look('꾸미기 그림');
   ok(`${size}: 밖으로 나가는 요청 없음`, !page.outside.length, page.outside.join());
   await page.close();
 }
@@ -365,6 +371,109 @@ async function freedom() {
   await page.close();
 }
 
+// 구운 그릇의 색을 바꾸고 그림을 그린다
+async function adorn() {
+  const page = await open('?still&fired&shape=3', 900, 600);
+  const at = (h, dx = 0) =>
+    page.evaluate(
+      ([h, dx]) => {
+        const v = app.camera.position
+          .clone()
+          .set(0, app.U.uTop.value * h, 0)
+          .project(app.camera);
+        return [((v.x + 1) / 2) * innerWidth + dx, ((1 - v.y) / 2) * innerHeight];
+      },
+      [h, dx],
+    );
+  // 화면의 한 점 둘레의 평균 색
+  const seen = async ([x, y]) => {
+    const shot = (await page.screenshot({ clip: { x: x - 3, y: y - 3, width: 6, height: 6 } })).toString('base64');
+    return page.evaluate(async shot => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const c = new OffscreenCanvas(1, 1).getContext('2d');
+      c.drawImage(image, 0, 0, 1, 1);
+      return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, shot);
+  };
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  const settle = () => page.evaluate(() => app.step(3)).then(() => page.waitForTimeout(150));
+  const drag = async (from, to, steps = 8) => {
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps });
+    await page.mouse.up();
+  };
+  await settle();
+  ok(
+    '구우면 처음에는 지금까지의 청자색',
+    await page.evaluate("app.deco.glaze.absorb.join() === '0.5,0.295,0.365' && app.deco.glaze.base.join() === '1,1,1'"),
+  );
+  await page.click('#adorn');
+  await settle();
+  const here = await at(0.3),
+    celadon = await seen(here);
+  await page.click('#glazes button[aria-label=진사]');
+  await settle();
+  const red = await seen(here);
+  await page.fill('#glazes input', '#7a3fa0');
+  await settle();
+  const own = await seen(here);
+  ok('고른 유약 색이 그릇에 나타남', red[0] > red[1] * 1.5 && apart(red, celadon) > 40, `${celadon} → ${red}`);
+  ok('직접 고른 색도 나타남', own[2] > own[1] * 1.25 && own[0] > own[1] * 1.1, `${own}`);
+  await page.click('#glazes button[aria-label=백자]');
+  await settle();
+  const white = await seen(here);
+  await page.click('.tabs button:last-child');
+  await drag(await at(0.3, -30), await at(0.3, 30));
+  await settle();
+  const drawn = await seen(here);
+  ok('그릇 위를 끌면 그 자리에 그려짐', apart(drawn, white) > 60, `${white} → ${drawn}`);
+  // 바깥을 끌면 그림도 함께 돈다
+  const [bx, by] = await at(0.3, 0);
+  await drag([bx - 190, by - 150], [bx - 50, by - 150]);
+  await settle();
+  const turned = await page.evaluate('app.U.spin.value');
+  ok(
+    '바깥을 끌면 그려지지 않고 그림이 그릇과 함께 돌아감',
+    Math.abs(turned) > 0.3 && apart(await seen(here), white) < 40 && (await page.evaluate('app.paint.strokes.length')) === 1,
+    `${turned.toFixed(2)}rad`,
+  );
+  await page.evaluate('app.U.spin.value = 0');
+  await settle();
+  await page.click('#rub');
+  await drag(await at(0.3, -34), await at(0.3, 34));
+  await settle();
+  ok('지우개로 지워짐', apart(await seen(here), white) < 20);
+  await page.click('#undo');
+  await settle();
+  ok('되돌리면 지운 그림이 돌아옴', apart(await seen(here), drawn) < 20);
+  await page.click('#clear');
+  await settle();
+  ok('비우면 모두 사라짐', apart(await seen(here), white) < 20);
+  // 이음매를 넘는 선: 어느 쪽에서 보아도 이어져 있다
+  await page.evaluate(() => (app.U.spin.value = Math.PI / 2 - 0.35));
+  await settle();
+  await page.click('.tip >> nth=2');
+  await drag(await at(0.12, -45), await at(0.12, 45));
+  await settle();
+  const seam = [];
+  for (const dx of [-36, -24, -12, 0, 12, 24, 36]) seam.push(await seen(await at(0.12, dx)));
+  ok(
+    '그릇을 편 종이의 이음매에서도 선이 끊기지 않음',
+    seam.every(c => Math.max(...c) < 110),
+    seam.map(c => c.join('/')).join(' '),
+  );
+  await page.keyboard.press('Escape');
+  await settle();
+  ok('Esc는 그림을 둔 채 구운 그릇으로 돌아감', await page.evaluate("app.state().phase === 'fired' && app.paint.strokes.length === 1"));
+  await page.click('#anew');
+  await settle();
+  ok('새로 빚으면 그림과 색이 처음으로 돌아감', await page.evaluate('app.paint.strokes.length === 0 && app.deco.glaze.warm === 1'));
+  await page.close();
+}
+
 // 답이 없는 허락 창, 늦게 온 허락, 조용한 사람, 탭 이동
 async function waiting() {
   const page = await open('', 700, 450, {
@@ -446,7 +555,7 @@ async function trouble() {
 const guard = f => f.catch(e => ok(e.message.split('\n')[0], false));
 await Promise.all([guard(layout(1440, 900)), guard(layout(390, 844)), guard(layout(375, 667))]);
 await Promise.all([guard(byVoice()), guard(byHand())]);
-await Promise.all([guard(waiting()), guard(trouble()), guard(freedom())]);
+await Promise.all([guard(waiting()), guard(trouble()), guard(freedom()), guard(adorn())]);
 await guard(delay()); // 시간을 재는 것은 혼자
 await browser.close();
 server.close();

@@ -29,7 +29,16 @@ export function createVessel(U, small) {
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     side: THREE.DoubleSide,
-    uniforms: Object.assign(U, { uLen: { value: 1 }, tRows: { value: tRows }, lean: { value: new THREE.Vector4() }, tIrr: U.tIrr }),
+    uniforms: Object.assign(U, {
+      uLen: { value: 1 },
+      tRows: { value: tRows },
+      lean: { value: new THREE.Vector4() },
+      tIrr: U.tIrr,
+      tPaint: { value: null },
+      absorb: { value: new THREE.Vector3(0.5, 0.295, 0.365) },
+      base: { value: new THREE.Vector3(1, 1, 1) },
+      warm: { value: 1 },
+    }),
     vertexShader: `precision highp sampler2D; uniform sampler2D tRows; uniform float spin; uniform vec4 lean;
       centroid out vec3 vP,vN; centroid out vec4 vA,vB; centroid out float vTh;
       void main(){ int i=int(position.x+.5); float th=position.y, A=th-spin; vec4 a=texelFetch(tRows,ivec2(i,0),0),b=texelFetch(tRows,ivec2(i,1),0),c=texelFetch(tRows,ivec2(i,2),0);
@@ -42,7 +51,7 @@ export function createVessel(U, small) {
         vN=normalize(vec3(d.x*n.x-d.y*nt,n.y,d.y*n.x+d.x*nt)); vP=vec3(d.x*r,y,d.y*r); vTh=A; vA=b; vB=vec4(c.xyz,float(i)>${(INNER + 0.5).toFixed(1)}?1.:0.);
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fragmentShader: `precision highp float; centroid in vec3 vP,vN; centroid in vec4 vA,vB; centroid in float vTh; uniform float uLen; layout(location=0) out vec4 outColor;
-      uniform samplerCube tEnv; uniform sampler2D tIrr;
+      uniform samplerCube tEnv; uniform sampler2D tIrr,tPaint; uniform vec3 absorb,base; uniform float warm;
       ${LIGHT}
       const float PI=3.14159265;
       vec4 irradiance(vec3 n){ return texture(tIrr,vec2(atan(n.z,n.x)/(2.*PI)+.5,acos(clamp(n.y,-1.,1.))/PI)); }
@@ -100,14 +109,16 @@ export function createVessel(U, small) {
         float groove=1.-ring0; float d=1.02+.75*max(pool,0.)*1.2+.45*min(pool,0.)*(1.-lipK)+(groove-.55)*.30+(big.r-.5)*.55+.42*smoothstep(.45,.02,h)*(1.-inside)+bead*1.5;
         d*=mix(1.,.16,smoothstep(.972,1.,h)); d=mix(d,1.25+.9*smoothstep(.35,.0,h),inside*(1.-smoothstep(.93,1.,h))); d=max(.05,d);
         float slant=1.+.35*(1.-nv); vec3 body=mix(vec3(.66,.64,.585),vec3(.60,.52,.42),smoothstep(.45,.1,d));
-        glaze=body*exp(-vec3(.50,.295,.365)*d*slant);
+        glaze=body*base*exp(-absorb*d*slant);
         // 산소가 덜 빠진 자리는 살짝 누렇다
-        glaze=mix(glaze,glaze*vec3(1.18,1.04,.84),.30*smoothstep(.50,.72,big.g+.25*mid.r-.1));
+        glaze=mix(glaze,glaze*vec3(1.18,1.04,.84),.30*warm*smoothstep(.50,.72,big.g+.25*mid.r-.1));
         // 빙렬: 유약 속의 가는 금. 멀어지면 사라진다
         vec2 cq=vec2(u*3.,s*.082); if(inside>.5)cq=vec2(cos(vTh),sin(vTh))*max(0.,uLen-s)*.078; // 안쪽은 바닥 한가운데에서 펼친 자리로
         float ck=textureLod(tNoise,cq+(mid.rg-.5)*.012,0.).a; float cw=max(.015,px*.95); float crack=smoothstep(cw,cw*.15,ck)*min(1.,.022/cw)*smoothstep(.10,.03,px)*smoothstep(.5,1.1,d)*smoothstep(.34,.60,mid.r*.6+big.g*.4);
         glaze*=1.-.42*crack*(.5+.8*big.r); float iron=(speck(vec2(u*40.,s*.8))+.7*speck(vec2(u*96.+.5,s*1.9+7.)))*mix(1.,smoothstep(2.,4.,r),inside); glaze*=1.-.62*saturate1(iron)*vec3(.5,.8,1.); }
         vec3 albedo=mix(clay,glaze,glazeK);
+        // 그림: 유약 밑의 안료. 붓이 머금은 만큼 짙고 옅으며, 광택은 유약의 것이 그대로 덮는다
+        vec4 ink=texture(tPaint,vec2(u,s/uLen)); if(ink.a>.003){ vec3 k=pow(ink.rgb/ink.a,vec3(2.2)); k*=.86+.30*mid.r; albedo=mix(albedo,k,ink.a*smoothstep(.55,1.,f)*mix(.90,.99,smoothstep(.3,.6,mid.g))); }
 
         // 안쪽과 틈에서 여러 번 튕긴 빛은 바탕색을 진하게 만든다
         vec3 many=vec3(ao)/(1.-albedo*(1.-ao)*.92); vec3 E=I.rgb*many+SKY*I.a*win*mix(1.,.82,inside)+SUNLIGHT*direct;
@@ -149,6 +160,8 @@ export function createVessel(U, small) {
     U.uRmax.value = c.rmax;
     U.lean.value.set(...shape.lean);
     mesh.outline = w;
+    mesh.contour = c;
+    mesh.lean = shape.lean;
   }
   return { mesh, update };
 }

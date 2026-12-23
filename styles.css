@@ -149,6 +149,128 @@ p {
 #free button[aria-pressed='true']::after {
   transform: none;
 }
+.tabs,
+.wells,
+.tools {
+  display: flex;
+  align-items: center;
+}
+.tabs {
+  gap: 10px;
+  margin-left: -13px;
+}
+.tabs button,
+.tools button {
+  position: relative;
+  white-space: nowrap;
+  min-width: 44px;
+  font-size: 16px;
+}
+.tabs button::after,
+#rub::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 9px;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+#rub::after {
+  left: 0;
+  right: 0;
+}
+.tabs [aria-pressed='true']::after,
+#rub[aria-pressed='true']::after {
+  transform: none;
+}
+.desk {
+  display: grid;
+  margin-top: 6px;
+}
+.desk > div {
+  grid-area: 1/1;
+  transition:
+    opacity 0.4s,
+    visibility 0.4s;
+}
+.desk > .away {
+  opacity: 0;
+  visibility: hidden;
+}
+.wells {
+  margin-left: -9px;
+}
+/* 유약 사발을 위에서 본 것처럼 둥근 색 */
+.wells > * {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.wells i {
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow:
+    inset 0 2px 4px #0005,
+    0 0 0 1px #0003;
+  transition: inset 0.3s;
+}
+.wells .mine i {
+  background: conic-gradient(#c43d3d, #c9a13b, #4f9a55, #3b8fae, #4a4fb0, #a5439a, #c43d3d);
+}
+.wells .mine.set i {
+  background: radial-gradient(var(--c) 56%, transparent 58%), conic-gradient(#c43d3d, #c9a13b, #4f9a55, #3b8fae, #4a4fb0, #a5439a, #c43d3d);
+}
+.wells [aria-pressed='true'] i {
+  inset: 7px;
+  box-shadow:
+    inset 0 2px 4px #0005,
+    0 0 0 2px #f3eadb,
+    0 0 0 3.5px #221910;
+}
+.wells input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.wells .mine:focus-within {
+  outline: 2px solid currentColor;
+}
+.tools {
+  gap: 12px;
+}
+.tools .tip {
+  display: grid;
+  place-items: center;
+  margin: 0 -6px 0 -6px;
+}
+.tip i {
+  width: var(--d);
+  height: var(--d);
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.45;
+  transition: opacity 0.3s;
+}
+.tip[aria-pressed='true'] i {
+  opacity: 1;
+  box-shadow:
+    0 0 0 3px #f3eadb88,
+    0 0 0 4px currentColor;
+}
+.drawing canvas {
+  cursor: crosshair;
+}
 .small {
   font-size: 14px;
 }
@@ -191,6 +313,10 @@ p {
 }
 /* 가로 화면: 글은 오른쪽 빈 벽에 */
 @media (min-aspect-ratio: 105/100) {
+  /* 창이 좁아도 메뉴가 오른쪽으로 잘리지 않게 한다 */
+  main:has([data-for='deco'].shown) {
+    left: min(67.5%, 100% - 336px);
+  }
   main {
     left: 67.5%;
     top: 50%;
@@ -220,6 +346,9 @@ p {
     inset: -90px 0 -60px;
     z-index: -1;
     background: linear-gradient(#3a281a00, #3a281ab8 38%, #332216d9);
+  }
+  main:has([data-for='deco'].shown)::before {
+    background: linear-gradient(#3a281a00, #3a281ad0 32%, #332216e0);
   }
   h1 {
     font-size: clamp(27px, 7.6vw, 40px);
