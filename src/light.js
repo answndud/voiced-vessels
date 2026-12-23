@@ -27,7 +27,7 @@ export const BELL = { out: 19.6, inn: 15.7, tall: 38 };
 export const DOOR = [Math.sin((23 * Math.PI) / 180), 0, Math.cos((23 * Math.PI) / 180)];
 export const LIGHT = `
 const vec3 SUN=${v3(SUN)}, SUNLIGHT=${v3(SUNLIGHT)}, SKY=${v3(SKY)};
-uniform sampler2D tNoise, tWalls; uniform float time, uTop, uRmax, uBell, heat;
+uniform sampler2D tNoise, tWalls; uniform float time, uTop, uRmax, uBell, heat; uniform vec4 uBox; uniform vec2 uBoxTurn;
 float saturate1(float x){ return clamp(x,0.,1.); }
 float cover(float d,float w,float b){ return smoothstep(-b,b,d+w)-smoothstep(-b,b,d-w); }
 // 햇빛이 창살과 나뭇잎 사이로 드는 정도. 창에서 멀수록 가장자리가 흐려진다
@@ -50,16 +50,30 @@ const float BELL=${f(BELL.out)}, BELLIN=${f(BELL.inn)}, BELLTALL=${f(BELL.tall)}
 const vec3 DOOR=${v3(DOOR)};
 // 달아오른 물건이 스스로 내는 빛. t: 0 차가움 ~ 1 노란 불빛
 vec3 ember(float t){ t=max(t,0.); float a=t*t*t; return vec3(9.*a,3.7*a*t*t,.85*a*a*t*t); }
-// 햇빛이 가마에 가리지 않는 정도
+// 선물 상자. uBox: (절반 너비, 아래 끝, 위 끝, 0 없음 | 1 뚜껑 열림 | 2 닫힘), uBoxTurn: 돌아간 각도의 cos, sin
+vec2 boxed(vec2 p){ return vec2(uBoxTurn.x*p.x-uBoxTurn.y*p.y,uBoxTurn.y*p.x+uBoxTurn.x*p.y); }
+float boxClear(vec3 p,vec3 d,float soft){
+  float a=uBox.x, h=(uBox.z-uBox.y)*.5; vec3 q=vec3(boxed(p.xz),p.y).xzy, w=vec3(boxed(d.xz),d.y).xzy; q.y-=uBox.y+h;
+  if(max(abs(q.x),abs(q.z))<a&&abs(q.y)<h){ if(uBox.w>1.5) return 0.; vec2 o=abs(q.xz+w.xz*(h-q.y)/max(w.y,.01)); o=smoothstep(a-.6,a-1.3,o); return o.x*o.y; }
+  float mid=-dot(q,w), R=length(vec2(a*1.415,h))+1.5; if(dot(q,q)-mid*mid>R*R||mid<-R) return 1.; float v=1.,t=max(.15,mid-R);
+  for(int i=0;i<18;i++){ vec3 e=abs(q+w*t)-vec3(a,h,a); float s=length(max(e,0.))+min(max(e.x,max(e.y,e.z)),0.); v=min(v,s/(t*soft+.12)); if(v<-1.||t>mid+R) break; t+=max(abs(s)*.92,.45); }
+  return smoothstep(-1.,1.,v);
+}
+float boxShade(vec3 p){
+  vec2 q=abs(boxed(p.xz))-uBox.x; float far=length(max(q,0.)), gap=uBox.y-p.y;
+  if(max(q.x,q.y)<0.&&p.y<uBox.z) return gap>0.?1.-.86*exp(-gap/7.):uBox.w>1.5?.03:mix(.92,.10,smoothstep(0.,1.15,(uBox.z-p.y)/(2.*uBox.x)));
+  return 1.-(.50*exp(-far/2.2)+.34*exp(-far/11.))*exp(-max(gap-5.,0.)/9.)*step(p.y,uBox.z);
+}
+// 햇빛이 가마나 상자에 가리지 않는 정도
 float bellClear(vec3 p,vec3 d,float soft){
-  if(uBell>90.) return 1.;
+  if(uBox.w>.5) return boxClear(p,d,soft); if(uBell>90.) return 1.;
   float a=dot(d.xz,d.xz)+1e-5,b=dot(p.xz,d.xz),c=dot(p.xz,p.xz); float t=-b/a, near=sqrt(max(0.,c-b*b/a)), D=sqrt(max(0.,b*b-a*(c-BELL*BELL)))/a; float t1=t+D; if(t1<=0.) return 1.;
   float k=soft*max(t1,1.)+.3, y1=p.y+d.y*t1, y0=c<BELL*BELL?y1:p.y+d.y*(t-D); float lo=min(y0,y1),hi=max(y0,y1);
   return 1.-smoothstep(BELL+k,BELL-k,near)*smoothstep(uBell-k,uBell+k,hi)*smoothstep(uBell+BELLTALL+k,uBell+BELLTALL-k,lo);
 }
-// 창에서 오는 부드러운 빛이 가마 안팎에서 남는 정도
+// 창에서 오는 부드러운 빛이 가마나 상자 안팎에서 남는 정도
 float bellShade(vec3 p){
-  if(uBell>90.) return 1.; float r=length(p.xz);
+  if(uBox.w>.5) return boxShade(p); if(uBell>90.) return 1.; float r=length(p.xz);
   float in_=smoothstep(uBell-7.,uBell+9.,p.y)*.84, out_=.62*smoothstep(26.,3.,uBell-p.y)*smoothstep(46.,BELL,r);
   return 1.-mix(in_,out_,smoothstep(BELLIN,BELLIN+1.5,r));
 }

@@ -433,6 +433,58 @@ p {
     0 0 14px #efe5d4;
   transition: color 0.8s;
 }
+/* 선물하기: 받는 사람 이름을 밑줄 위에 쓴다 */
+#name,
+#copy {
+  width: 230px;
+  max-width: 70vw;
+  height: 44px;
+  margin: 6px 0 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 18px;
+  text-align: inherit;
+  pointer-events: auto;
+  outline: none;
+}
+#name:focus-visible,
+#copy:focus-visible {
+  border-bottom-width: 2px;
+}
+#name::placeholder {
+  color: inherit;
+  opacity: 0.62;
+}
+#note {
+  word-break: keep-all;
+  margin-top: 8px;
+  max-width: 290px;
+  line-height: 1.5;
+}
+#note:empty {
+  display: none;
+}
+#after {
+  flex-wrap: wrap;
+  gap: 0 24px;
+  transition:
+    opacity 0.8s,
+    visibility 0.8s;
+}
+#after.away {
+  opacity: 0;
+  visibility: hidden;
+}
+/* 받은 그릇에는 사진과 나도 빚기만 남긴다 */
+.got #give,
+.got #adorn {
+  display: none;
+}
 .dark #sound {
   text-shadow: 0 0 6px #1d1510;
 }

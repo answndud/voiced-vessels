@@ -83,8 +83,24 @@ async function open(query, width, height, { quiet, before, ready = true } = {}) 
 }
 // 그릇이 화면에서 차지한 네모
 const potBox = () => {
-  const { camera, U } = app,
-    out = [1e9, 1e9, -1e9, -1e9];
+  const { camera, U } = app;
+  let out = [1e9, 1e9, -1e9, -1e9];
+  // 상자가 놓여 있으면 상자의 여덟 모서리
+  if (app.parcel()) {
+    const { half: h, tall } = app.box,
+      a = app.box.group.rotation.y;
+    for (const x of [-h, h])
+      for (const z of [-h, h])
+        for (const y of [0, tall]) {
+          const p = camera.position
+              .clone()
+              .set(x * Math.cos(a) + z * Math.sin(a), y, z * Math.cos(a) - x * Math.sin(a))
+              .project(camera),
+            q = [((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight];
+          out = [Math.min(out[0], q[0]), Math.min(out[1], q[1]), Math.max(out[2], q[0]), Math.max(out[3], q[1])];
+        }
+    return out;
+  }
   for (const y of [0, U.uTop.value * 0.25, U.uTop.value * 0.5, U.uTop.value * 0.75, U.uTop.value])
     for (let a = 0; a < 24; a++) {
       const r = U.uRmax.value,
@@ -179,6 +195,20 @@ async function layout(width, height) {
     // prettier-ignore
     await page.evaluate(([i, fired]) => (app.become(i), app.bake(fired), app.step(6)), [i, fired]);
     await look(`${fired ? '구운 뒤' : '손질'} ${i}`);
+  }
+  // 가장 넓은 그릇과 가장 큰 그릇의 상자
+  for (const shape of [5, 3]) {
+    const text = await page.evaluate(i => (app.become(i), app.step(6), document.getElementById('give').click(), app.step(6), app.pack('열두글자이름을적어봅니')), shape); // prettier-ignore
+    await look(`선물하기 ${shape}`);
+    await page.click('#keep');
+    await page.evaluate(() => app.step(6));
+    await page.evaluate(text => (location.hash = text), text);
+    await page.waitForFunction(PHASE('gift'));
+    await page.evaluate(() => app.step(5));
+    await look(`받은 상자 ${shape}`);
+    await page.evaluate(() => (history.back(), 0));
+    await page.waitForFunction("app.state().phase !== 'gift'");
+    await page.evaluate(() => (app.become(5), app.bake(true), app.step(5)));
   }
   // 가장 넓은 그릇(5)과 가장 밝은 유약에서 꾸미기 메뉴의 두 면을 본다
   await page.click('#adorn');
@@ -485,7 +515,7 @@ async function adorn() {
   await page.waitForTimeout(400);
   const inks = await page.locator('#brushes .field').boundingBox();
   await page.mouse.click(inks.x + inks.width * 0.34, inks.y + inks.height * 0.5);
-  const green = await page.evaluate('app.deco.ink');
+  const green = (await page.evaluate('app.deco.ink')).match(/\w\w/g).map(v => parseInt(v, 16) / 255);
   ok('그림 색을 팔레트에서 고름', green[1] > green[0] * 1.5 && green[1] > green[2] * 1.5, green.map(v => v.toFixed(2)).join());
   await settle();
   const white = await seen(here); // 지운 뒤와 견줄 색은 그리기 바로 전에 잰다
@@ -929,6 +959,133 @@ async function places() {
   await page.close();
 }
 
+// 선물: 보낸 그릇과 받은 그릇이 같은지, 주소만으로 되살아나는지
+async function gift() {
+  const maker = await open('&fired&shape=3', 900, 600, {
+    before: async page => {
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    },
+  });
+  const calm = 'app.step(4); app.U.spin.value = 0; app.cam.toX = app.cam.toY = 0; app.step(5); app.U.time.value = 40; app.step(1 / 60)',
+    face = async page => {
+      await page.evaluate(calm);
+      await page.waitForTimeout(250);
+      return (await page.screenshot({ clip: { x: 200, y: 60, width: 360, height: 460 } })).toString('base64');
+    };
+  const bright = { content: 'canvas { transition: none !important; opacity: 1 !important }' }; // 서서히 밝아지는 도중에 찍지 않게
+  await maker.addStyleTag(bright);
+  await maker.click('#adorn');
+  await maker.click('.tabs button:last-child');
+  await maker.evaluate(() => app.step(4));
+  const [l, t, r, b] = await maker.evaluate(potBox),
+    at = (x, y) => [l + (r - l) * x, t + (b - t) * y];
+  await maker.mouse.move(...at(0.35, 0.5));
+  await maker.mouse.down();
+  await maker.mouse.move(...at(0.5, 0.7), { steps: 8 });
+  await maker.mouse.move(...at(0.65, 0.5), { steps: 8 });
+  await maker.mouse.up();
+  const drawn = await maker.evaluate(() => app.paint.strokes.length);
+  await maker.click('#adorned');
+  const home = await maker.evaluate(() => location.hash);
+  ok('다 꾸민 그릇이 주소에 담김', drawn === 1 && /^#v1\./.test(home), `${home.length}자`);
+  const made = await face(maker);
+
+  await maker.click('#give');
+  await maker.evaluate(() => app.step(5));
+  await maker.fill('#name', '<b>한솔</b>&"긴이름');
+  await maker.click('#send');
+  await maker.waitForFunction("document.getElementById('send').textContent === '주소를 복사했어요'");
+  const link = await maker.evaluate(() => navigator.clipboard.readText());
+  ok('링크 보내기는 주소를 복사함', link.startsWith(`${site}#v1.`) && link.length < 2000, `${link.length}자`);
+  await maker.click('#keep');
+  await maker.evaluate(() => app.step(6));
+  ok('돌아가면 상자가 사라지고 그릇이 남음', await maker.evaluate(() => !app.parcel() && !app.box.group.visible && app.state().phase === 'fired')); // prettier-ignore
+
+  const taker = await open(`#${link.split('#')[1]}`, 900, 600);
+  await taker.addStyleTag(bright);
+  const first = await taker.evaluate(() => ({ ...app.state(), sound: app.sound.on, whom: document.getElementById('whom').textContent, tags: document.querySelectorAll('#whom *').length })); // prettier-ignore
+  ok('받은 주소는 묶인 상자로 열리고 조용함', first.phase === 'gift' && !first.sound, first.phase);
+  ok('이름은 글자로만 들어가고 열두 자까지', first.tags === 0 && first.whom.startsWith('<b>한솔') && Array.from(first.whom).length <= 14, first.whom); // prettier-ignore
+  await taker.click('#untie');
+  await taker.evaluate(() => app.step(8));
+  const shown = () => taker.evaluate(() => [...document.querySelectorAll('main > .shown button')].filter(b => b.offsetWidth && getComputedStyle(b).visibility === 'visible').map(b => b.textContent).join()); // prettier-ignore
+  await taker.waitForTimeout(900);
+  const before = await shown(),
+    line = await taker.evaluate(() => document.getElementById('knock').textContent);
+  ok('다 열리면 톡 쳐 보라는 말뿐', before === '' && line === '톡 쳐 보세요', `${before} / ${line}`);
+  const same = await taker.evaluate(
+    ({ H, R, W }) => app.now.H === H && R.every((r, i) => r === app.now.R[i]) && W.every((w, i) => w === app.now.W[i]),
+    await maker.evaluate(() => ({ H: app.now.H, R: [...app.now.R], W: [...app.now.W] })),
+  );
+  ok('보낸 그릇과 받은 그릇의 모양 값이 똑같음', same);
+  const took = await face(taker);
+  if (process.env.KEEP)
+    for (const [n, p] of Object.entries({ made, took })) await writeFile(join(process.env.KEEP, `${n}.png`), Buffer.from(p, 'base64'));
+  const apart = await taker.evaluate(
+    async pair => {
+      const [a, b] = await Promise.all(
+        pair.map(async shot => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${shot}`;
+          await image.decode();
+          const c = new OffscreenCanvas(image.width, image.height).getContext('2d');
+          c.drawImage(image, 0, 0);
+          return c.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      let sum = 0;
+      for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+      return sum / a.length;
+    },
+    [made, took],
+  );
+  ok('보낸 그림과 받은 그림이 화면에서도 같음', apart < 1.2, `평균 차이 ${apart.toFixed(2)}/255`);
+  await taker.evaluate(() => app.strike(0.5));
+  await taker.waitForTimeout(1000);
+  ok('처음 친 뒤에 나도 빚기가 나타남', (await shown()) === '사진 저장,나도 빚기', await shown());
+  await taker.click('#anew');
+  ok('나도 빚기는 처음부터, 주소도 비움', await taker.evaluate(() => app.state().phase === 'start' && !location.hash));
+  await taker.goBack();
+  await taker.waitForFunction(PHASE('gift'));
+  ok('뒤로 가면 받은 상자가 다시 있음', true);
+  await taker.evaluate(() => (location.hash = 'v1.abcd'));
+  await taker.waitForFunction(PHASE('broken'));
+  await taker.click('#afresh');
+  ok('깨진 주소는 알려 주고 새로 빚게 함', await taker.evaluate(PHASE('start')));
+
+  // 그림을 빽빽하게 그리면
+  const busy = await maker.evaluate(() => {
+    const strokes = Array.from({ length: 60 }, (_, n) => ({ hex: '#23408e', size: 0.24, erase: false, lines: [Array.from({ length: 40 }, (_, i) => [0.1 + n * 0.01 + Math.sin(i * 1.7 + n) * 0.05, 0.3 + i * 0.01])] })); // prettier-ignore
+    const own = app.pack();
+    app.paint.load(strokes, app.pot.mesh.contour);
+    document.getElementById('give').click();
+    app.step(5);
+    const shown = !document.getElementById('plainly').hidden && document.getElementById('note').textContent;
+    return { shown, own };
+  });
+  await maker.setViewportSize({ width: 375, height: 667 });
+  await maker.evaluate(() => app.step(4));
+  await maker.waitForTimeout(1200);
+  if (process.env.KEEP) await maker.screenshot({ path: join(process.env.KEEP, 'busy.png') });
+  await maker.click('#plainly');
+  await maker.waitForFunction("document.getElementById('plainly').textContent === '주소를 복사했어요'");
+  const light = await maker.evaluate(() => navigator.clipboard.readText());
+  ok('그림이 너무 많으면 미리 알리고, 그림 빼고 보낼 수 있음', busy.shown && light.length < 400, `${light.length}자`);
+  await maker.click('#keep');
+
+  await maker.click('#anew');
+  await maker.waitForFunction(PHASE('start'));
+  await maker.goBack();
+  await maker.waitForFunction(PHASE('fired'));
+  ok('새로 빚은 뒤에도 뒤로 가면 내 그릇이 그림째 돌아옴', await maker.evaluate(() => app.paint.strokes.length === 1 && !app.parcel())); // prettier-ignore
+  await maker.reload();
+  await maker.waitForSelector('canvas.ready');
+  ok('새로고침해도 내 그릇이 상자 없이 그대로', await maker.evaluate(`${PHASE('fired')} && app.paint.strokes.length === 1`));
+  ok('선물하는 동안 밖으로 나간 요청이 없음', !maker.outside.length && !taker.outside.length);
+  await maker.close();
+  await taker.close();
+}
+
 // 이름을 적으면 그것만: node tests/page.js firing layout
 const only = process.argv.slice(2),
   group = async list => {
@@ -940,7 +1097,7 @@ await group([[byVoice], [byHand]]);
 await group([[firing, 1440, 900], [firing, 390, 844], [firing, 375, 667]]); // prettier-ignore
 await group([[waiting], [trouble], [freedom]]);
 await group([[places]]);
-await group([[adorn], [brush]]);
+await group([[adorn], [brush], [gift]]);
 await group([[delay]]); // 시간을 재는 것은 혼자
 await browser.close();
 server.close();

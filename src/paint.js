@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 
 const MOST = 256; // 한 번에 그리는 선분 수
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x)),
+  mix = (a, b, t) => a + (b - a) * t,
+  rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
 export function createPaint(U, renderer) {
   const paper = new THREE.WebGLRenderTarget(2048, 1024, {
@@ -85,11 +87,19 @@ export function createPaint(U, renderer) {
     renderer.render(scene, flat);
     renderer.setRenderTarget(null);
   }
+  // 축소본은 다 옮긴 뒤 한 번만 만든다
+  function redraw() {
+    paper.texture.generateMipmaps = false;
+    wipe();
+    for (const s of strokes) put(s, s.parts);
+    paper.texture.generateMipmaps = true;
+    settle();
+  }
   wipe();
   return {
     strokes,
-    begin(ink, size, erase) {
-      now = { ink, size, erase, parts: [], last: null };
+    begin(hex, size, erase) {
+      now = { hex, ink: rgb(hex), size, erase, parts: [], last: null };
     },
     // spot: 표면의 자리 { u, v, r, at: [x, y, z] }, 그릇을 벗어나면 null
     move(spot) {
@@ -126,12 +136,34 @@ export function createPaint(U, renderer) {
     },
     undo() {
       if (!strokes.pop()) return;
-      // 축소본은 다 옮긴 뒤 한 번만 만든다
-      paper.texture.generateMipmaps = false;
-      wipe();
-      for (const s of strokes) put(s, s.parts);
-      paper.texture.generateMipmaps = true;
-      settle();
+      redraw();
+    },
+    // 주소에서 되살린 붓질을 옮겨 그린다. c: 지금 그릇의 단면
+    load(list, c) {
+      this.clear();
+      const around = v => {
+        const at = v * U.uLen.value;
+        let i = 1;
+        while (i < c.s.length - 1 && c.s[i] < at) i++;
+        return Math.max(0.6, mix(c.r[i - 1], c.r[i], clamp((at - c.s[i - 1]) / (c.s[i] - c.s[i - 1] || 1), 0, 1))) * Math.PI * 2;
+      };
+      for (const { hex, size, erase, lines } of list) {
+        const parts = [];
+        for (const line of lines)
+          line.forEach(([u, v], i) => {
+            const [a, b] = line[Math.max(0, i - 1)];
+            if (!i && line.length > 1) return;
+            // 긴 선은 높이마다 달라지는 둘레를 따라가도록 나눈다
+            const n = Math.max(1, Math.ceil(Math.max(Math.abs(u - a) / 0.2, Math.abs(v - b) / 0.03)));
+            for (let k = 0; k < n; k++) {
+              const [u0, v0, u1, v1] = [mix(a, u, k / n), mix(b, v, k / n), mix(a, u, (k + 1) / n), mix(b, v, (k + 1) / n)],
+                whole = Math.floor(u0);
+              parts.push([u0 - whole, v0, u1 - whole, v1, around((v0 + v1) / 2)]);
+            }
+          });
+        strokes.push({ hex, ink: rgb(hex), size, erase, parts });
+      }
+      redraw();
     },
     clear() {
       strokes.length = 0;

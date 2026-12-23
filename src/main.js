@@ -28,6 +28,8 @@ import { createBowls } from './bowls.js';
 import { createKiln } from './kiln.js';
 import { createRing } from './ring.js';
 import { createSound } from './sound.js';
+import { createBox, OPEN } from './box.js';
+import { cleanName, decode, encode, INKS, settleVoice, TIPS } from './code.js';
 
 const still = new URLSearchParams(location.search); // 검사용: ?still 이면 해상도를 바꾸지 않는다
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)),
@@ -61,6 +63,8 @@ Object.assign(U, {
   gloss: { value: 1 },
   sunVP: { value: new THREE.Matrix4() },
   uBell: { value: 1000 },
+  uBox: { value: new THREE.Vector4(10, 0, 20, 0) },
+  uBoxTurn: { value: new THREE.Vector2(1, 0) },
   heat: { value: 0 },
 });
 U.tNoise.value = noise;
@@ -72,12 +76,18 @@ scene.matrixWorldAutoUpdate = false;
 const paint = createPaint(U, renderer),
   bowls = createBowls(U, GLAZES),
   oven = createKiln(U),
+  box = createBox(U),
   ring = createRing(),
   sound = createSound(ring);
 
 /* ---------- 흙의 움직임 ---------- */
 // 높이마다 용수철이 하나씩 있다. 손길이 아래에서 위로 지나가면 그 높이부터 새 모양으로 끌려간다
-const shapes = SAMPLES.map(vessel),
+// 주소에 담기는 줄인 값에서 그릇을 만든다. 그래야 빚은 사람과 받은 사람이 똑같은 그릇을 본다
+function born(voice) {
+  const kept = settleVoice(voice);
+  return Object.assign(vessel(kept), { voice: kept });
+}
+const shapes = SAMPLES.map(born),
   lump = rising(0);
 let goal = lump;
 const copy = g => ({
@@ -222,8 +232,9 @@ function frame(dt, snap) {
   const k = (rate, jump = snap) => (jump ? 1 : 1 - Math.exp(-dt * rate));
   const wide = camera.aspect > 1.05,
     making = phase === 'listen' || phase === 'hands',
-    tall = phase === 'start' ? 19 : making ? Math.max(12, goal.H + 1.6) : goal.H,
-    broad = Math.max(...goal.R) * 2;
+    packed = parcel ? 1 - ease(clamp((parcel.at - OPEN.lift) / (OPEN.end - OPEN.lift), 0, 1)) : 0, // 상자가 그릇을 감싸고 있는 정도
+    tall = phase === 'start' ? 19 : making ? Math.max(12, goal.H + 1.6) : mix(goal.H, box.tall + 3, packed),
+    broad = mix(Math.max(...goal.R) * 2, box.half * 2.9, packed);
   // 작은 그릇에는 조금 다가가되, 크기의 차이는 남긴다
   cam.size += (mix(phase === 'start' ? 24 : 21.5, Math.max(tall, broad * 0.86), 0.58) - cam.size) * k(1.7);
   cam.tall += ((phase === 'start' ? 15 : tall) - cam.tall) * k(1.9);
@@ -234,7 +245,7 @@ function frame(dt, snap) {
   const half = Math.tan((camera.fov / 2) * DEG),
     share = wide ? 0.56 : 0.41;
   let d = cam.size / (2 * half * (share - cam.room * (wide ? 0.02 : 0.05)));
-  if (!wide) d = Math.max(d, 22.5 / (2 * half * camera.aspect * 0.74));
+  if (!wide) d = Math.max(d, mix(22.5, Math.max(22.5, box.half * 2.15), packed) / (2 * half * camera.aspect * 0.74));
   d *= mix(1, (wide ? 1.14 : 1.2) * cam.gz, cam.side); // 유약 사발이 놓일 자리만큼 물러난다
   d /= cam.zoom;
   cam.d = d;
@@ -342,7 +353,7 @@ canvas.addEventListener('pointerdown', e => {
       return;
     }
   }
-  if (phase === 'kiln') return;
+  if (phase === 'kiln' || phase === 'open') return;
   touch = fingers.size === 1 ? { x: e.clientX, y: e.clientY, t: e.timeStamp, h: heightAt(e), mode: '', moved: 0 } : null;
   ring.rest(true);
   drag = { x: e.clientX, y: e.clientY, t: e.timeStamp, v: 0, gap: 0 };
@@ -405,7 +416,10 @@ const release = e => {
     return;
   }
   if (touch?.mode === 'rub') ring.rest(true);
-  if (touch && !touch.mode && e.type === 'pointerup' && e.timeStamp - touch.t < 450 && touch.h !== null) strike(touch.h, touch.u);
+  if (touch && !touch.mode && e.type === 'pointerup' && e.timeStamp - touch.t < 450) {
+    if (phase === 'gift') untie();
+    else if (touch.h !== null) strike(touch.h, touch.u);
+  }
   const rubbed = touch?.mode === 'rub';
   touch = null;
   if (fingers.size) {
@@ -429,6 +443,7 @@ canvas.addEventListener(
     phase !== 'hands' &&
     phase !== 'kiln' &&
     phase !== 'glaze' &&
+    phase !== 'gift' &&
     (phase === 'deco' || heightAt(e) === null) && // 그릇을 거푸 치는 것과 헷갈리지 않게 바깥에서만
     phase !== 'listen' &&
     !(phase === 'deco' && deco.drawing) &&
@@ -436,6 +451,10 @@ canvas.addEventListener(
 );
 canvas.addEventListener('keydown', e => {
   if (phase === 'hands') return;
+  if ((e.key === 'Enter' || e.key === ' ') && phase === 'gift') {
+    e.preventDefault();
+    return untie();
+  }
   if ((e.key === 'Enter' || e.key === ' ') && ['fired', 'done', 'glaze'].includes(phase)) {
     e.preventDefault();
     if (!e.repeat) strike(0.08 + 0.12 * (climb++ % 8));
@@ -466,6 +485,7 @@ function strike(h, u = 0) {
   if (!fired) return;
   U.touch.value.set(u, h, 1, U.touch.value.w);
   offer('knock', false);
+  offer('after', true);
 }
 function rubAt(e) {
   const h = heightAt(e),
@@ -479,6 +499,7 @@ function rubAt(e) {
   U.touch.value.y = h;
   touch.pace = 0.5 + 0.5 * loud;
   offer('knock', false);
+  offer('after', true);
 }
 function hum(dt) {
   const t = U.touch.value,
@@ -491,8 +512,7 @@ function hum(dt) {
 }
 
 /* ---------- 꾸미기 ---------- */
-const deco = { drawing: false, ink: [0, 0, 0], size: 0.24, rub: false, glaze: null };
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+const deco = { drawing: false, ink: INKS[0], size: TIPS[1], rub: false, glaze: null };
 const press = (list, on) => list.forEach(b => b.setAttribute('aria-pressed', b === on));
 // 색 사발 한 줄. 맨 끝은 아무 색이나 고르는 자리
 function wells(box, colors, pick, first = 0) {
@@ -537,7 +557,8 @@ function wells(box, colors, pick, first = 0) {
   box.after(palette.box);
   all.push(mine);
   all[first].onclick();
-  return (i = first) => all[i].onclick();
+  // 인자가 없으면 처음 색, 번호면 그 색, '#…'이면 표에 없는 색
+  return (i = first) => (typeof i === 'string' ? (press(all, null), pick(i)) : all[i].onclick());
 }
 const plain = wells(document.querySelector('#glazes .wells'), [...GLAZES.map(g => [g.name, g.chip, g]), ['청화', '#2a4a96']], v => (deco.glaze = v.name ? v : glazeFrom(v)), 1); // prettier-ignore
 const tips = [...document.querySelectorAll('.tip')],
@@ -546,11 +567,15 @@ const rubbing = on => {
   deco.rub = on;
   rub.setAttribute('aria-pressed', on);
 };
-wells(document.querySelector('#brushes .wells'), [['먹', '#1d1a1c'], ['청화', '#23408e'], ['진사', '#a02c24'], ['녹', '#3f6b3a'], ['노랑', '#d6a23a'], ['흰색', '#f2efe6']], v => {
-  deco.ink = rgb(v);
-  rubbing(false);
-}); // prettier-ignore
-tips.forEach((b, i) => (b.onclick = () => (press(tips, b), (deco.size = [0.09, 0.24, 0.6][i]))));
+wells(
+  document.querySelector('#brushes .wells'),
+  ['먹', '청화', '진사', '녹', '노랑', '흰색'].map((name, i) => [name, INKS[i]]),
+  v => {
+    deco.ink = v;
+    rubbing(false);
+  },
+);
+tips.forEach((b, i) => (b.onclick = () => (press(tips, b), (deco.size = TIPS[i]))));
 rub.onclick = () => rubbing(!deco.rub);
 document.getElementById('undo').onclick = () => paint.undo();
 document.getElementById('clear').onclick = () => (paint.clear(), rubbing(false));
@@ -730,7 +755,10 @@ function burn(dt) {
   }
   offer('skip', t > 2 && t < T.lift - 1.2 && !kiln.quick);
   if (phase === 'kiln' && t > T.lift) cam.toZoom = 1;
-  if (phase === 'kiln' && t > T.gone + 0.4) enter('fired');
+  if (phase === 'kiln' && t > T.gone + 0.4) {
+    enter('fired');
+    remember();
+  }
   if (t >= T.calm) cooled();
 }
 function cooled() {
@@ -743,7 +771,8 @@ function cooled() {
 }
 
 /* ---------- 흐름 ---------- */
-// start 흙덩이 → ask 마이크를 기다림 → listen / hands 빚기 → tidy 손질 → done → glaze 유약 → kiln 가마 → fired ⇄ deco 꾸미기
+// start 흙덩이 → ask 마이크를 기다림 → listen / hands 빚기 → tidy 손질 → done → glaze 유약 → kiln 가마 → fired ⇄ deco 꾸미기, fired ⇄ send 선물하기
+// 받은 주소로 열면: gift 묶인 상자 → open 여는 중 → fired. 주소가 깨졌으면 broken
 const main = document.querySelector('main'),
   $ = id => document.getElementById(id);
 let phase = 'start',
@@ -753,6 +782,8 @@ let phase = 'start',
   grown = null, // 손질할 때: { t, laid, to, u }
   waited = 0, // 이 단계에서 지난 시간
   free = false, // 자유도: 하(다듬어 준다) / 상(빚은 그대로 둔다)
+  parcel = null, // 상자가 놓여 있을 때: { at: 열린 정도(초), to: 가야 할 곳, turn: 상자가 놓인 각도 }
+  got = false, // 선물 받은 그릇인지
   turnOf = 0; // 늦게 도착한 마이크 허락을 가려낸다
 function enter(next) {
   phase = next;
@@ -765,6 +796,9 @@ function enter(next) {
     box.classList.toggle('shown', on);
     box.inert = !on; // 사라지는 중인 단추가 한 번 더 눌리지 않게 한다
   }
+  document.body.classList.toggle('got', got);
+  $('anew').textContent = got ? '나도 빚기' : '새로 빚기';
+  $('knock').textContent = got ? '톡 쳐 보세요' : '톡 치거나 위아래로 훑어 보세요';
   document.body.classList.toggle('shaping', next === 'hands');
   document.body.classList.toggle('drawing', next === 'deco' && deco.drawing);
   canvas.setAttribute(
@@ -844,13 +878,18 @@ function finish() {
   const t = phase === 'listen' ? take.seconds : hands.seconds;
   if (t < SHORTEST) return phase === 'listen' && !document.hidden ? undefined : renew();
   grown =
-    phase === 'listen' ? { t, laid: take.laid, to: vessel(voiceOf(take)), u: 0 } : { t, laid: hands.laid, to: vessel(hands.voice()), u: 0 };
+    phase === 'listen' ? { t, laid: take.laid, to: born(voiceOf(take)), u: 0 } : { t, laid: hands.laid, to: born(hands.voice()), u: 0 };
   hush();
   take = hands = drag = null;
   enter('tidy');
 }
 function renew() {
   if (kiln) return;
+  // 완성한 그릇은 앞 주소에 남아 있어 뒤로 가기로 되찾는다
+  if (location.hash) history.pushState(null, '', location.pathname + location.search);
+  got = false;
+  parcel = null;
+  box.pose(null);
   hush();
   take = hands = grown = null;
   fired = false;
@@ -905,7 +944,7 @@ degrees.forEach((b, i) => {
   };
 });
 $('speak').onclick = speak;
-$('redo').onclick = $('redo2').onclick = $('anew').onclick = renew;
+$('redo').onclick = $('redo2').onclick = $('anew').onclick = $('afresh').onclick = renew;
 $('touch').onclick = $('instead').onclick = () => shapeByHand();
 $('finish').onclick = finish;
 $('fire').onclick = () => {
@@ -951,10 +990,176 @@ $('adorn').onclick = () => {
 function adorned() {
   cam.toZoom = 1;
   enter('fired');
+  remember();
 }
 $('adorned').onclick = adorned;
 $('photo').onclick = savePhoto;
+
+/* ---------- 선물 ---------- */
+const CARRY = 1800; // 메신저가 자르지 않을 만한 주소의 길이. 이보다 길면 그림을 조금씩 성기게 담는다
+function pack(name = '', painted = true) {
+  const strokes = painted ? paint.strokes : [],
+    kind = GLAZES.indexOf(deco.glaze),
+    size = { around: U.uRmax.value * 5, long: U.uLen.value },
+    gift = { voice: goal.voice, glaze: kind < 0 ? deco.glaze.hex : kind, name, strokes, size };
+  let text;
+  for (const loose of strokes.length ? [1, 1.7, 2.6] : [1]) {
+    text = encode({ ...gift, loose });
+    if (text.length <= CARRY) break;
+  }
+  return text;
+}
+// 완성한 그릇을 주소창에 남긴다. 새로고침하거나 뒤로 가도 되찾을 수 있다. mine: 상자 없이 바로 보여 준다
+let kept = null; // 이미 다시 그린 마지막 붓질
+function remember() {
+  if (got || !goal.voice) return;
+  // 받는 사람이 볼 그림과 똑같도록, 주소에 담긴 붓질로 다시 그린다
+  if (paint.strokes.length && paint.strokes.at(-1) !== kept) {
+    paint.load(decode(pack()).strokes, pot.mesh.contour);
+    kept = paint.strokes.at(-1);
+  }
+  history.replaceState({ mine: true }, '', `${location.pathname}${location.search}#${pack()}`);
+}
+const facing = () => (camera.aspect > 1.05 ? -7 : 6) * DEG, // 상자의 두 면이 보이는 각도
+  away = new THREE.Vector3(Math.cos(YAW), 0, -Math.sin(YAW)); // 화면의 오른쪽
+function wrap(at, to) {
+  box.fit(goal.H, Math.max(...goal.R) * (1 + goal.lean[0] + goal.lean[2]));
+  parcel = { at, to, turn: facing() + U.spin.value };
+  box.pose(at, facing(), away);
+}
+function carry(dt) {
+  if (!parcel) return;
+  const ahead = parcel.to > parcel.at,
+    t = (parcel.at = ahead ? Math.min(parcel.to, parcel.at + dt) : Math.max(parcel.to, parcel.at - dt * 1.7));
+  if (phase === 'open') {
+    cam.toPitch = t > OPEN.look && t < OPEN.lift + 0.5 ? 37 : 11.5; // 뚜껑이 열리면 안을 들여다본다
+    if (t >= OPEN.shown) {
+      offer('knock', true);
+      offer('after', false);
+      enter('fired');
+    }
+  }
+  box.pose(t, parcel.turn - U.spin.value, away, U.time.value);
+  if (ahead && t >= OPEN.end) parcel = null;
+}
+function untie() {
+  if (phase !== 'gift') return;
+  parcel.to = OPEN.end;
+  turning = 0;
+  enter('open');
+  if (!muted && !sound.on) setSound(true); // 끈을 푼 것이 작업실 소리를 켜는 일이다
+}
+$('untie').onclick = untie;
+// 그림이 많아 주소가 길면 보내기 전에 알린다
+function weigh() {
+  const long = paint.strokes.length > 0 && pack(cleanName($('name').value)).length > CARRY;
+  $('note').textContent = long ? '그림이 많아 메신저에서 주소가 잘릴 수 있어요' : '';
+  $('plainly').hidden = !long;
+}
+function give() {
+  if (parcel) return;
+  turning = 0;
+  cam.toZoom = 1;
+  cam.toPitch = 14;
+  $('name').value = '';
+  $('copy').hidden = true;
+  box.write('');
+  wrap(OPEN.end - 0.01, 0);
+  weigh();
+  enter('send');
+}
+function unsend() {
+  $('name').blur();
+  parcel.to = OPEN.end;
+  cam.toPitch = 11.5;
+  enter('fired');
+}
+async function send(painted, button) {
+  if (phase !== 'send') return;
+  const url = `${location.origin}${location.pathname}#${pack(cleanName($('name').value), painted)}`,
+    label = button.textContent;
+  if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+    try {
+      return await navigator.share({ title: '목소리로 빚은 그릇', url });
+    } catch (e) {
+      if (e.name === 'AbortError') return; // 스스로 닫았다
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = '주소를 복사했어요';
+    setTimeout(() => (button.textContent = label), 2400);
+  } catch {
+    // 복사가 막힌 곳에서는 직접 옮길 수 있게 주소를 보여 준다
+    $('copy').hidden = false;
+    $('copy').value = url;
+    $('copy').focus();
+    $('copy').select();
+    $('note').textContent = '이 주소를 복사해 보내 주세요';
+  }
+}
+$('give').onclick = give;
+$('keep').onclick = unsend;
+$('send').onclick = () => send(true, $('send'));
+$('plainly').onclick = () => send(false, $('plainly'));
+$('name').oninput = () => box.write(cleanName($('name').value));
+
+// 주소에 그릇이 담겨 있으면 꺼낸다. 내가 빚은 것이면 바로, 받은 것이면 묶인 상자로
+function arrive() {
+  const text = location.hash.slice(1);
+  if (!/^v\d/.test(text)) return false;
+  const gift = decode(text);
+  hush();
+  cooled();
+  take = hands = grown = parcel = null;
+  got = false;
+  box.pose(null);
+  if (!gift) {
+    fired = false;
+    become(lump);
+    enter('broken');
+    return true;
+  }
+  goal = born(gift.voice);
+  Object.assign(now, copy(goal));
+  from = null;
+  hand = 9;
+  [fired, glaze, trim, dry, turning, settled] = [true, 1, 1, 1, 0, false];
+  speed.H = 0;
+  speed.R.fill(0);
+  speed.T.fill(0);
+  U.coat.value.set(0, 0, 0, 0);
+  plain(gift.glaze);
+  U.absorb.value.set(...deco.glaze.absorb);
+  U.base.value.set(...deco.glaze.base);
+  U.special.value.set(...deco.glaze.special);
+  U.warm.value = deco.glaze.warm;
+  show();
+  paint.load(gift.strokes, pot.mesh.contour);
+  cam.toZoom = 1;
+  cam.toPitch = 11.5;
+  offer('knock', true);
+  offer('after', true);
+  if (history.state?.mine) {
+    enter('fired');
+    return true;
+  }
+  got = true;
+  box.write(gift.name);
+  wrap(0, 0);
+  $('whom').textContent = gift.name ? `${gift.name}에게` : '그릇이 도착했어요';
+  enter('gift');
+  return true;
+}
+addEventListener('popstate', () => {
+  if (arrive() || phase === 'start') return;
+  if (kiln) cooled();
+  renew();
+});
 addEventListener('keydown', e => {
+  if (e.isComposing) return; // 한글을 짜 맞추는 중
+  if (phase === 'send' && e.key === 'Escape') return unsend();
+  if (phase === 'send' && e.key === 'Enter' && e.target === $('name')) return $('name').blur();
   if (e.key === 'Escape' && fired) return phase === 'deco' && adorned(); // 그림을 잃지 않게 한 걸음만 돌아간다
   if (e.key === 'Escape' && phase !== 'start') return renew();
   if (phase === 'listen' && e.key === 'Enter' && !e.repeat) return finish();
@@ -1000,10 +1205,11 @@ addEventListener('resize', resized);
 resized();
 prepareLight(U, scene, studio.mesh);
 const dust = createDust(U, small ? 60 : 110);
-scene.add(pot.mesh, studio.first, dust, oven, bowls.group);
+scene.add(pot.mesh, studio.first, dust, oven, bowls.group, box.group);
 lay();
 settle(0);
 show();
+if (arrive()) frame(0, true);
 
 // 움직이는 것이 먼지와 카메라의 아주 느린 흔들림뿐인가
 const near = (a, b, gap) => Math.abs(a - b) < gap;
@@ -1011,6 +1217,7 @@ const quiet = () =>
   fired &&
   !kiln &&
   !bowls.here &&
+  (!parcel || parcel.at === parcel.to) &&
   !U.touch.value.z &&
   !U.touch.value.w &&
   settled &&
@@ -1046,6 +1253,7 @@ function step(sec) {
   tint(sec);
   hum(sec);
   burn(sec);
+  carry(sec);
   paint.flush();
   let moved = false;
   while (left--) {
@@ -1088,7 +1296,7 @@ canvas.addEventListener('webglcontextlost', e => (e.preventDefault(), window.tro
 canvas.addEventListener('webglcontextrestored', () => location.reload());
 window.app = {
   skip, paint, deco, spotOn: (x, y) => spotOn(x, y, camera, pot, U), pot, studio, U, cam, now, shapes, renderer, step, bake, renew, hear, finish, camera,
-  oven, scale: currentScale, tune, quiet, U, ring, sound, bowls, dip, strike, kiln: () => kiln,
+  oven, box, pack, parcel: () => parcel, scale: currentScale, tune, quiet, U, ring, sound, bowls, dip, strike, kiln: () => kiln,
   become: i => (become(shapes[i]), enter(fired ? 'fired' : 'done')),
   state: () => ({ phase, fired, glaze, hand, settled, turning, mic: mic?.track.readyState ?? null, seconds: (take || hands)?.seconds ?? null }),
 }; // prettier-ignore

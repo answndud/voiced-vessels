@@ -12,4 +12,4 @@ export const GLAZES = [
   glaze('진사', '#c4c8b9', '#8c2420', { absorb: [0.4, 0.5, 0.5], base: [1, 1, 1], special: [0, 1, 0, 0] }),
 ];
 // 직접 고른 색도 같은 틀에 담는다
-export const glazeFrom = hex => ({ special: PLAIN, ...glazeOf(hex) });
+export const glazeFrom = hex => ({ hex, special: PLAIN, ...glazeOf(hex) });
