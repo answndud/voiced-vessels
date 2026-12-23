@@ -214,6 +214,7 @@ async function byVoice() {
   });
   await page.waitForFunction('app.state().seconds > 0.6', null, { timeout: 8000 });
   ok('소리가 나면 안내가 사라짐', await page.evaluate("document.getElementById('hint').classList.contains('away')"));
+  ok('목소리로 빚을 때도 다 빚었어요가 나옴', await page.isVisible('#finish'));
   await page.waitForFunction(PHASE('tidy'), null, { timeout: 8000 });
   ok('끝나면 마이크가 완전히 꺼짐', (await page.evaluate('stream.getTracks().map(t => t.readyState).join()')) === 'ended');
   await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
@@ -228,7 +229,18 @@ async function byVoice() {
   ok('구우면 청자', await page.evaluate('app.state().glaze === 1'));
   await page.click('#anew');
   await page.evaluate(() => app.step(6));
-  ok('새로 빚기는 처음 흙덩이로', await page.evaluate("app.state().phase === 'start' && app.now.H < 7 && app.state().glaze === 0"));
+  const fresh = await page.evaluate("app.state().phase === 'start' && app.now.H < 7 && app.state().glaze === 0");
+  // 두 번째는 조용해지기를 기다리지 않고 단추로 끝낸다
+  await page.click('#speak');
+  await page.waitForFunction(PHASE('listen'), null, { timeout: 8000 });
+  ok('소리를 내기 전에는 다 빚었어요가 없음', await page.evaluate("document.getElementById('finish').classList.contains('away')"));
+  await page.waitForFunction('app.state().seconds >= 0.4', null, { timeout: 8000 });
+  await page.click('#finish');
+  ok(
+    '다 빚었어요를 누르면 바로 손질로 가고 마이크가 꺼짐',
+    await page.evaluate("app.state().phase === 'tidy' && stream.getTracks().every(t => t.readyState === 'ended')"),
+  );
+  ok('새로 빚기는 처음 흙덩이로', fresh);
   ok('목소리로 빚는 동안에도 밖으로 나가는 요청 없음', !page.outside.length, page.outside.join());
   await page.close();
 }

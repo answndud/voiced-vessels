@@ -326,6 +326,7 @@ function hear(f) {
     say('');
     offer('instead', false);
   }
+  if (take.seconds >= SHORTEST) offer('finish', true);
   if (take.over) finish();
 }
 const HOW = '누른 채 위로 끌어 올리고, 좌우로 폭을 바꿔 보세요';
