@@ -1,14 +1,16 @@
 // 방 안에서 여러 번 튕기는 빛을 미리 계산해 light/studio.bin에 담는다. 작업실의 물건을 바꾸면 다시 돌린다: npm run bake
-// 점마다 [튕긴 빛 r, g, b, 창에서 바로 온 하늘빛]을 16비트 소수로 적는다.
+// 점마다 [튕긴 빛 r, g, b, 창에서 바로 온 하늘빛]을 적는다. 파일의 모양은 src/light-file.js.
 import { registerHooks } from 'node:module';
 import { availableParallelism, getPriority, setPriority } from 'node:os';
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
-const three = new URL('../vendor/three.module.js', import.meta.url).href;
+const three = new URL('../vendor/three.js', import.meta.url).href;
 registerHooks({ resolve: (name, context, next) => (name === 'three' ? { url: three, shortCircuit: true } : next(name, context)) });
 const { buildStudio, MAT } = await import('../src/studio.js');
 const { pane, SKY, skylight, SUN, SUNLIGHT, WINDOW } = await import('../src/light.js');
+const { packLight } = await import('../src/light-file.js');
 const S = buildStudio(),
   count = S.mat.length;
 
@@ -79,11 +81,9 @@ if (isMainThread) {
     join();
   }
   mkdirSync(new URL('../light/', import.meta.url), { recursive: true });
-  const half = new Float16Array(out);
-  writeFileSync(new URL('../light/studio.bin', import.meta.url), Buffer.from(half.buffer));
-  console.log(
-    `점 ${count}개, 삼각형 ${S.index.length / 3}개, ${(half.byteLength / 1024) | 0}KB, ${((Date.now() - from) / 1000).toFixed(1)}초`,
-  );
+  const file = gzipSync(packLight(new Uint16Array(new Float16Array(out).buffer)), { level: 9 });
+  writeFileSync(new URL('../light/studio.bin', import.meta.url), file);
+  console.log(`점 ${count}개, 삼각형 ${S.index.length / 3}개, ${(file.length / 1024) | 0}KB, ${((Date.now() - from) / 1000).toFixed(1)}초`);
 } else {
   const { rays } = workerData,
     P = S.position,

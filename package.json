@@ -5,11 +5,14 @@
   "scripts": {
     "start": "python3 -m http.server 4174 --bind 127.0.0.1",
     "bake": "node tools/bake.js",
-    "test": "node tests/shape.js && node tests/code.js && node tests/listen.js",
+    "vendor": "node tools/vendor.js",
+    "test": "node tests/shape.js && node tests/code.js && node tests/files.js && node tests/listen.js",
     "test:page": "node tests/page.js"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "playwright": "^1.66.0",
-    "prettier": "^3.0.0"
+    "prettier": "^3.0.0",
+    "three": "^0.188.0"
   }
 }

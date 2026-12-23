@@ -761,7 +761,7 @@ async function trouble() {
       };
     });
   await Promise.all([
-    one('핵심 파일을 못 받으면 안내', '불러오지 못했습니다', { before: block('**/vendor/three.core.js') }),
+    one('핵심 파일을 못 받으면 안내', '불러오지 못했습니다', { before: block('**/vendor/three.js') }),
     one('빛 자료를 못 받으면 안내', '불러오지 못했습니다', { before: block('**/light/studio.bin') }),
     one('3D를 못 여는 기기에 안내', '3D', { before: noGL }),
   ]);

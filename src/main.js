@@ -19,6 +19,7 @@ import { createHands } from './hands.js';
 import { createTake, openMic, SHORTEST, voiceOf } from './listen.js';
 import { floorOf, rising, ROWS, SAMPLES, vessel } from './shape.js';
 import { noisePixels } from './light.js';
+import { unpackLight } from './light-file.js';
 import { createDust, createStudio, TABLE } from './studio.js';
 import { createVessel } from './vessel.js';
 import { createPalette } from './palette.js';
@@ -38,7 +39,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)),
 
 const file = await fetch('light/studio.bin');
 if (!file.ok) throw new Error('light');
-const light = new Uint16Array(await file.arrayBuffer());
+const light = unpackLight(new Uint8Array(await new Response(file.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
 
 const noise = new THREE.DataTexture(
   Uint16Array.from(noisePixels(256), THREE.DataUtils.toHalfFloat),

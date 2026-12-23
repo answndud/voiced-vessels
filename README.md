@@ -31,6 +31,7 @@ npm install
 npm test              # 모양과 주소 계산, 1초 안쪽
 npm run test:page     # 실제 화면. Chrome 필요
 node tools/bake.js    # 작업실의 가구나 빛을 바꿨을 때만: light/studio.bin을 다시 계산
+npm run vendor        # three.js 판을 올리거나 새 기능을 쓸 때만
 ```
 
 ## 쓴 것
