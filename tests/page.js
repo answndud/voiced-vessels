@@ -780,7 +780,10 @@ async function firing(width, height) {
   await page.click('#bowls button:nth-child(4)');
   await page.evaluate(() => app.step(4.5));
   ok(`${at} 유약을 다시 고를 수 있음`, await page.evaluate("app.deco.glaze.name === '흑유' && app.U.coat.value.x === 1"));
+  ok(`${at} 굽기 전에는 소리 장치를 켜지 않음`, (await page.evaluate('speakers')) === 0);
   await page.click('#heat');
+  const label = () => page.evaluate("[app.sound.on, document.getElementById('sound').textContent].join()");
+  ok(`${at} 굽기를 누르면 불 소리가 켜지고 끌 수 있음`, (await label()) === 'true,소리 끄기' && (await page.evaluate('speakers')) === 1);
   const run = await page.evaluate(() => {
     let was = null,
       leap = 0,
@@ -797,7 +800,6 @@ async function firing(width, height) {
     return { leap, bad, hottest };
   });
   ok(`${at} 가마가 오가는 동안 갑자기 튀지 않음`, run.leap < 3.4 && !run.bad && run.hottest > 0.95, JSON.stringify(run));
-  ok(`${at} 그릇을 치기 전에는 소리 장치를 켜지 않음`, (await page.evaluate('speakers')) === 0);
   // 아래와 위를 치면 서로 다른 음, 세로로 끌면 훑기, 가로로 끌면 돌리기
   await page.waitForTimeout(900);
   const [x, low, high] = await page.evaluate(() => {
@@ -827,7 +829,7 @@ async function firing(width, height) {
   await page.mouse.up();
   ok(`${at} 가로로 끌면 돎`, Math.abs((await page.evaluate('app.U.spin.value')) - from) > 0.1);
   await page.click('#sound');
-  ok(`${at} 소리 단추`, await page.evaluate("app.sound.on && document.getElementById('sound').textContent === '소리 끄기'"));
+  ok(`${at} 소리 끄기`, (await label()) === 'false,소리 켜기');
   // 건너뛰기
   await page.click('#anew');
   await page.evaluate(() => {
@@ -843,6 +845,7 @@ async function firing(width, height) {
     app.step(6);
   });
   ok(`${at} 가마를 건너뛸 수 있음`, await page.evaluate(PHASE('fired')));
+  ok(`${at} 한 번 끄면 다시 구워도 조용함`, (await label()) === 'false,소리 켜기');
   ok(`${at} 밖으로 나가는 요청 없음`, !page.outside.length, page.outside.join());
   await page.close();
 }

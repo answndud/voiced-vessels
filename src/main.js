@@ -922,13 +922,19 @@ $('heat').onclick = () => {
   cam.toZoom = camera.aspect > 1.05 ? 1.16 : 1;
   kiln = { t: 0, quick: false };
   offer('skip', false);
+  if (!sound.on && !muted) setSound(true); // 굽기를 누른 것이 불 소리를 켜는 일이다
   enter('kiln');
 };
 $('skip').onclick = () => kiln && (kiln.quick = true);
-$('sound').onclick = () => {
-  sound.set(!sound.on);
+let muted = false; // 스스로 끈 적이 있으면 저절로 켜지 않는다
+const setSound = on => {
+  sound.set(on);
   $('sound').setAttribute('aria-pressed', sound.on);
   $('sound').textContent = sound.on ? '소리 끄기' : '소리 켜기';
+};
+$('sound').onclick = () => {
+  muted = sound.on;
+  setSound(!sound.on);
 };
 $('adorn').onclick = () => {
   cam.toZoom = 1;

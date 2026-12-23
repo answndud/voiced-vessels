@@ -1,11 +1,14 @@
-// 작업실의 주변 소리. 모두 계산으로 만들고, 사용자가 켜기 전에는 아무것도 시작하지 않는다.
+// 작업실의 주변 소리. 모두 계산으로 만들고, 사용자가 켜거나 굽기를 누르기 전에는 아무것도 시작하지 않는다.
 // 길이가 서로 다른 잡음을 겹치고 새소리는 그때그때 새로 지어, 되풀이되는 자리가 들리지 않는다.
+import { burst, crackle, sizzle } from './fire.js';
+
 export function createSound(ring) {
   let on = false,
     parts = null,
     held = false,
     bird = 6,
     ting = 0,
+    spark = 0, // 다음에 나무가 튈 시각(소리 장치의 시계)
     wait = 0;
   const now = { wheel: 0, fire: 0 };
   function build() {
@@ -29,7 +32,24 @@ export function createSound(ring) {
       s.start();
       return { g: g.gain, f: f.frequency };
     };
+    // 지글거림 두 겹. 길이와 좌우가 서로 달라 함께 되풀이되지 않는다
+    const fry = new GainNode(c, { gain: 0 }),
+      warm = new BiquadFilterNode(c, { type: 'lowpass', frequency: 5200, Q: 0.3 });
+    fry.connect(warm).connect(all);
+    for (const [seconds, pan] of [
+      [4.7, -0.45],
+      [6.1, 0.45],
+    ]) {
+      // prettier-ignore
+      const b = c.createBuffer(1, Math.round(c.sampleRate * seconds), c.sampleRate);
+      b.copyToChannel(sizzle(c.sampleRate, seconds, Math.random), 0);
+      const s = new AudioBufferSourceNode(c, { buffer: b, loop: true });
+      s.connect(new StereoPannerNode(c, { pan })).connect(fry);
+      s.start();
+    }
     parts = {
+      fry: fry.gain,
+      warm,
       all: all.gain,
       air: layer(7.3, 'lowpass', 420, 0.3, 0.05),
       leaf: layer(11.9, 'bandpass', 2300, 0.5, 0.016),
@@ -65,6 +85,25 @@ export function createSound(ring) {
       t += long + 0.05 + Math.random() * 0.16;
     }
   }
+  // 앞으로 0.3초 안에 튈 것을 미리 걸어 둔다. 화면이 잠깐 늦어도 소리는 끊기지 않는다
+  function wood(heat) {
+    const c = ring.context;
+    if (spark < c.currentTime) spark = c.currentTime + 0.03;
+    while (spark < c.currentTime + 0.3) {
+      const { list, next } = burst(heat, Math.random);
+      for (const { at, size, level, side } of list) {
+        const samples = crackle(c.sampleRate, size, Math.random),
+          b = c.createBuffer(1, samples.length, c.sampleRate);
+        b.copyToChannel(samples, 0);
+        const s = new AudioBufferSourceNode(c, { buffer: b });
+        s.connect(new GainNode(c, { gain: level * 1.25 * Math.sqrt(heat) }))
+          .connect(new StereoPannerNode(c, { pan: side }))
+          .connect(parts.warm);
+        s.start(spark + at);
+      }
+      spark += next;
+    }
+  }
   return {
     get on() {
       return on;
@@ -95,9 +134,11 @@ export function createSound(ring) {
       now.wheel += (wheel - now.wheel) * Math.min(1, dt * 3);
       now.fire += (fire - now.fire) * Math.min(1, dt * 3);
       to(parts.air.g, 0.05 * (1 - 0.6 * now.fire));
-      to(parts.wheel.g, 0.09 * now.wheel);
-      to(parts.fire.g, 0.3 * now.fire * (0.85 + 0.3 * Math.random()), 0.12);
-      to(parts.roar.g, 0.045 * now.fire * (0.6 + 0.8 * Math.random()), 0.09);
+      to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire));
+      to(parts.fire.g, 0.06 * now.fire * (0.8 + 0.4 * Math.random()), 0.16);
+      to(parts.roar.g, 0.045 * now.fire * (0.5 + Math.random()), 0.12);
+      to(parts.fry, 0.85 * now.fire * (0.7 + 0.6 * Math.random()), 0.18);
+      if (now.fire > 0.06) wood(Math.min(1, now.fire));
       if (now.fire < 0.1 && (bird -= dt) < 0) {
         sing();
         bird = 5 + Math.random() * 13;
