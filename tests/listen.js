@@ -225,23 +225,20 @@ ok(
   const hush = vessel({ ...SAMPLES[0], pitch: SAMPLES[0].pitch.map(() => null) });
   ok('속삭임도 높이마다 음이 다름', Math.abs(noteAt(hush, 0.05) - noteAt(hush, 0.55)) > 1);
 }
-// 유약 붓는 소리와 붓질: 잘못된 값이 없고, 시작과 끝이 끊기지 않는다
+// 유약 붓는 소리: 잘못된 값이 없고, 시작과 끝이 끊기지 않는다
 {
-  const { pouring, swish } = await import('../src/craft.js'),
-    peak = w => w.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
-    energy = (w, a, b) => w.subarray(Math.floor(w.length * a), Math.floor(w.length * b)).reduce((m, v) => m + v * v, 0);
+  const { pouring } = await import('../src/craft.js'),
+    peak = w => w.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   let broken = 0,
     loudest = 0;
   for (let i = 0; i < 12; i++) {
     const rnd = random(i + 1);
-    for (const w of [pouring(48000, 1.6, rnd), swish(48000, 0.5, rnd)]) {
+    for (const w of [pouring(48000, 1.6, rnd)]) {
       loudest = Math.max(loudest, peak(w));
       if (!w.every(Number.isFinite) || Math.abs(w[0]) > 0.01 || Math.abs(w[w.length - 1]) > 0.01) broken++;
     }
-    const one = swish(48000, 0.5, rnd);
-    if (energy(one, 0.2, 0.6) < 4 * energy(one, 0.8, 1)) broken++;
   }
-  ok('붓는 소리와 붓질에 잘못된 값이 없음', !broken && loudest < 0.95, `${broken}, 가장 큰 값 ${loudest.toFixed(2)}`);
+  ok('붓는 소리에 잘못된 값이 없음', !broken && loudest < 0.95, `${broken}, 가장 큰 값 ${loudest.toFixed(2)}`);
 }
 console.log(failed ? `${failed}개 실패` : '모두 통과');
 process.exitCode = failed ? 1 : 0;

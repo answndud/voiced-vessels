@@ -1,6 +1,6 @@
-// 작업실의 주변 소리. 장작 타는 소리만 녹음이고 나머지는 계산으로 만든다. 사용자가 켜거나 유약 입히기를 누르기 전에는 아무것도 시작하지 않는다.
+// 작업실의 주변 소리. 장작과 붓 소리는 녹음이고 나머지는 계산으로 만든다. 사용자가 켜거나 유약 입히기를 누르기 전에는 아무것도 시작하지 않는다.
 // 길이가 서로 다른 잡음을 겹치고 새소리는 그때그때 새로 지어, 되풀이되는 자리가 들리지 않는다.
-import { pouring, swish } from './craft.js';
+import { pouring } from './craft.js';
 import { struck } from './ring.js';
 
 export function createSound(ring) {
@@ -83,11 +83,43 @@ export function createSound(ring) {
     }
     return to;
   }
-  // 유약을 고르는 동안 미리 받아 둔다. 받지 못하면 불 소리만 없이 그대로 이어진다
-  const fetchFire = () =>
-    (file ??= fetch(new URL('../sounds/fire.mp3', import.meta.url))
+  // 유약을 고르는 동안 미리 받아 둔다. 받지 못하면 그 소리만 없이 그대로 이어진다
+  const fetchFire = () => (file ??= grab('fire'));
+  const grab = name =>
+    fetch(new URL(`../sounds/${name}.mp3`, import.meta.url))
       .then(r => (r.ok ? r.arrayBuffer() : Promise.reject()))
-      .catch(() => ((file = null), null)));
+      .catch(() => null);
+  // 붓 녹음: 붓질 세 군데가 2.11초로 이어져 돈다. 앞뒤 0.15초는 한 바퀴가 겹친 여유라, 파일을 푸는 방식이 달라도 이음매가 없다
+  const ROUND = 2.11,
+    TOUCH = [0.15, 1.31, 1.73]; // 붓질이 시작되는 곳
+  let hair = null, // 푼 녹음
+    asked = false,
+    pen = null; // 지금 긋고 있는 붓
+  function dipBrush() {
+    if (asked) return;
+    asked = true;
+    grab('brush')
+      .then(data => data && ring.context.decodeAudioData(data))
+      .then(b => (hair = b ?? null))
+      .catch(() => {});
+  }
+  // 붓 하나를 겉면에 댄다. 댈 때마다 시작하는 곳과 빠르기가 조금씩 달라 같은 소리가 되풀이되지 않는다
+  function touch(when, rate, pan) {
+    const c = ring.context,
+      s = new AudioBufferSourceNode(c, {
+        buffer: hair,
+        loop: true,
+        loopStart: 0.1,
+        loopEnd: 0.1 + ROUND,
+        playbackRate: rate * (0.95 + 0.1 * Math.random()),
+      }),
+      g = new GainNode(c, { gain: 0 });
+    s.connect(g).connect(new StereoPannerNode(c, { pan })).connect(parts.out);
+    s.start(when, TOUCH[Math.floor(Math.random() * TOUCH.length)]);
+    playing.add(s);
+    s.onended = () => playing.delete(s);
+    return { s, g: g.gain, until: 0 };
+  }
   let opening = false;
   function burn(level) {
     const c = ring.context;
@@ -129,7 +161,25 @@ export function createSound(ring) {
     s.onended = () => playing.delete(s);
   }
   return {
-    ready: fetchFire,
+    ready() {
+      fetchFire();
+      dipBrush();
+    },
+    get brushing() {
+      return !!pen && ring.context.currentTime < pen.until;
+    },
+    // 그림을 그리는 붓. 손이 움직일 때마다 부른다. pace: 0~1 빠르기. 부르지 않으면 스스로 잦아든다
+    brush(pace) {
+      if (!on || held || !parts) return;
+      if (!hair) return dipBrush();
+      const t = ring.context.currentTime;
+      if (!pen || t > pen.until) pen = touch(t, 1, 0);
+      pen.g.cancelScheduledValues(t);
+      pen.g.setTargetAtTime(0.46 * (0.35 + 0.65 * pace), t, 0.06);
+      pen.g.setTargetAtTime(0, t + 0.12, 0.09);
+      pen.until = t + 0.3;
+      pen.s.stop(t + 0.9);
+    },
     // 유약 붓기. 시각은 bowls.js에서 사발이 움직이는 때와 같다. brushed: 귀얄로 바르는 분청인지
     pour(brushed) {
       if (!on || held || !parts) return;
@@ -138,9 +188,15 @@ export function createSound(ring) {
         clay = (midi, hard) => struck(c.sampleRate, { midi, size: 0, hard });
       cue(clay(83 + 2 * rnd(), 0.35), 0.06, 0.13, 0.3); // 사발이 상을 떠나며 달그락
       cue(pouring(c.sampleRate, 1.6, rnd), 1.0, 1.05, 0.12);
-      if (brushed)
-        for (let k = 0; k < 4; k++)
-          cue(swish(c.sampleRate, 0.42 + 0.12 * rnd(), rnd), 1.25 + k * 0.46 + 0.06 * rnd(), 0.5, k % 2 ? 0.25 : -0.25);
+      // 넓은 귀얄이라 가는 붓보다 느리고 낮게 네 번
+      if (brushed && hair)
+        for (let k = 0; k < 4; k++) {
+          const at = c.currentTime + 1.25 + k * 0.46 + 0.06 * rnd(),
+            { s, g } = touch(at, 0.8, k % 2 ? 0.25 : -0.25);
+          g.setTargetAtTime(0.5, at, 0.05);
+          g.setTargetAtTime(0, at + 0.24, 0.07);
+          s.stop(at + 0.7);
+        }
       cue(struck(c.sampleRate, { midi: 60, size: 0, fired: false }), 3.68, 0.3, 0.3); // 내려놓는 소리
       cue(clay(80 + 2 * rnd(), 0.3), 3.69, 0.11, 0.3);
     },

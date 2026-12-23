@@ -1,4 +1,4 @@
-// 유약을 붓고 붓질하는 소리. 화면과 소리 장치 없이도 돌아가는 순수한 계산이다.
+// 유약을 붓는 소리. 화면과 소리 장치 없이도 돌아가는 순수한 계산이다.
 const TAU = Math.PI * 2;
 const smooth = (a, b, v) => ((v = Math.max(0, Math.min(1, (v - a) / (b - a)))), v * v * (3 - 2 * v));
 
@@ -33,36 +33,6 @@ export function pouring(rate, seconds, rnd) {
     wave += (rnd() - 0.5) * 0.004 + (0.5 - wave) * 0.0004;
     c += (a - b - c) * 0.12;
     out[i] += c * 0.2 * flow(i / rate) * (0.6 + 0.8 * wave);
-  }
-  return out;
-}
-
-// 붓털이 겉면을 쓸고 가는 결. 털 하나하나가 걸렸다 풀리며 세기가 잘게 흔들린다
-export function bristle(rate, seconds, rnd) {
-  const n = Math.round(rate * seconds),
-    out = new Float32Array(n);
-  let a = 0,
-    b = 0,
-    c = 0,
-    hair = 0.5,
-    to = 0.5;
-  for (let i = 0; i < n; i++) {
-    a += (rnd() * 2 - 1 - a) * 0.24;
-    b += (a - b) * 0.05;
-    c += (a - b - c) * 0.22; // 날카로운 쪽을 두 번 깎아 털처럼 부드럽게
-    if (i % 220 === 0) to = 0.35 + 0.65 * rnd();
-    hair += (to - hair) * 0.012;
-    out[i] = c * hair;
-  }
-  return out;
-}
-
-// 붓질 한 번: 닿으며 커지고, 끝에서 가볍게 들린다
-export function swish(rate, seconds, rnd) {
-  const out = bristle(rate, seconds, rnd);
-  for (let i = 0; i < out.length; i++) {
-    const t = i / out.length;
-    out[i] *= smooth(0, 0.28, t) * (1 - smooth(0.45, 1, t));
   }
   return out;
 }

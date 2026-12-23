@@ -523,7 +523,20 @@ async function adorn() {
   await page.evaluate(() => (app.U.spin.value = Math.PI / 2 - 0.35));
   await settle();
   await page.click('.tip >> nth=2');
-  await drag(await at(0.12, -45), await at(0.12, 45));
+  // 붓 소리: 소리를 켜고 긋는 동안만 난다
+  ok('소리가 꺼져 있으면 그려도 조용함', !(await page.evaluate('app.sound.on || app.sound.brushing')));
+  await page.click('#sound');
+  await page.evaluate(() => app.sound.ready());
+  await page.waitForTimeout(700);
+  const [from, to] = [await at(0.12, -45), await at(0.12, 45)];
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 8 });
+  const heard = await page.evaluate('app.sound.brushing');
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  ok('그리는 동안 붓 소리가 나고 멈추면 잦아듦', heard && !(await page.evaluate('app.sound.brushing')));
+  await page.click('#sound');
   await settle();
   const seam = [];
   for (const dx of [-36, -24, -12, 0, 12, 24, 36]) seam.push(await seen(await at(0.12, dx)));
