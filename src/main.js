@@ -356,7 +356,9 @@ canvas.addEventListener('pointermove', e => {
   if (stroke && fingers.has(e.pointerId)) {
     for (const p of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
       const [x, y] = stroke,
-        n = Math.ceil(Math.hypot(p.clientX - x, p.clientY - y) / 5);
+        way = Math.hypot(p.clientX - x, p.clientY - y),
+        n = Math.ceil(way / 5);
+      sound.brush(clamp(way / 24, 0, 1));
       for (let i = 1; i <= n; i++) paint.move(spotOn(mix(x, p.clientX, i / n), mix(y, p.clientY, i / n), camera, pot, U));
       stroke = [p.clientX, p.clientY];
     }
@@ -671,6 +673,7 @@ function dip(i) {
   const side = new THREE.Vector3(Math.cos(YAW + 0.25), 0, -Math.sin(YAW + 0.25)),
     rim = now.R[ROWS - 1] - 0.3;
   bowls.pour(i, new THREE.Vector3(side.x * rim, now.H, side.z * rim), side);
+  sound.pour(GLAZES[i].special[0] > 0);
   press(tags, tags[i]);
   plain(i);
   say2('');
@@ -915,7 +918,11 @@ $('fire').onclick = () => {
   offer('knock', true);
   enter('glaze');
   say2('어떤 유약을 입힐까요');
-  if (!muted) sound.ready();
+  // 유약 입히기를 누른 것이 작업실 소리를 켜는 일이다
+  if (!muted) {
+    if (!sound.on) setSound(true);
+    sound.ready();
+  }
 };
 $('heat').onclick = () => {
   if (phase !== 'glaze' || bowls.busy || U.coat.value.y < 1) return;
@@ -923,7 +930,6 @@ $('heat').onclick = () => {
   cam.toZoom = camera.aspect > 1.05 ? 1.16 : 1;
   kiln = { t: 0, quick: false };
   offer('skip', false);
-  if (!sound.on && !muted) setSound(true); // 굽기를 누른 것이 불 소리를 켜는 일이다
   enter('kiln');
 };
 $('skip').onclick = () => kiln && (kiln.quick = true);
@@ -1061,6 +1067,7 @@ function step(sec) {
     wheel: clamp(Math.abs(turning) / 5, 0, 1),
     fire: U.heat.value * (kiln?.t < T.lift ? 1 : 0.25),
     cooling: kiln?.t > T.lift + 1 ? goal : null,
+    near: phase === 'glaze',
   });
   dust.material.uniforms.dot_.value = (canvas.height * currentScale()) / (2 * Math.tan((camera.fov / 2) * DEG));
   // 가까이 다가갈수록 초점을 그릇 한가운데에서 앞면으로 옮긴다

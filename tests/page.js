@@ -750,7 +750,13 @@ async function firing(width, height) {
           };
         }),
     });
+  ok(`${at} 유약 입히기 전에는 소리 장치를 켜지 않음`, (await page.evaluate('speakers')) === 0);
   await page.click('#fire');
+  const label = () => page.evaluate("[app.sound.on, document.getElementById('sound').textContent].join()");
+  ok(
+    `${at} 유약 입히기를 누르면 작업실 소리가 켜지고 끌 수 있음`,
+    (await label()) === 'true,소리 끄기' && (await page.evaluate('speakers')) === 1,
+  );
   await page.evaluate(() => app.step(3.2));
   await page.waitForTimeout(500);
   const crowd = await page.evaluate(() => {
@@ -780,10 +786,7 @@ async function firing(width, height) {
   await page.click('#bowls button:nth-child(4)');
   await page.evaluate(() => app.step(4.5));
   ok(`${at} 유약을 다시 고를 수 있음`, await page.evaluate("app.deco.glaze.name === '흑유' && app.U.coat.value.x === 1"));
-  ok(`${at} 굽기 전에는 소리 장치를 켜지 않음`, (await page.evaluate('speakers')) === 0);
   await page.click('#heat');
-  const label = () => page.evaluate("[app.sound.on, document.getElementById('sound').textContent].join()");
-  ok(`${at} 굽기를 누르면 불 소리가 켜지고 끌 수 있음`, (await label()) === 'true,소리 끄기' && (await page.evaluate('speakers')) === 1);
   // 녹음을 받아 실제로 틀기까지 기다린다
   await page.evaluate(() => app.step(3.5));
   const burns = await page
