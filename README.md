@@ -16,6 +16,8 @@
 선물한 그릇은 링크의 `#` 뒤에 모두 담깁니다. 이 부분은 서버로 전송되지 않으며, 작품에는 저장하는 서버가 없습니다.
 링크를 가진 사람은 누구나 그릇과 받는 사람 이름을 볼 수 있습니다.
 
+작품 주소: <https://voiced-vessels.pages.dev/>
+
 ## 직접 열어 보기
 
 빌드 과정이 없습니다. 이 폴더를 아무 웹 서버로나 띄우면 됩니다. 마이크는 `localhost`나 `https`에서만 켜집니다.
@@ -33,6 +35,14 @@ npm run test:page     # 실제 화면. Chrome 필요
 node tools/bake.js    # 작업실의 가구나 빛을 바꿨을 때만: light/studio.bin을 다시 계산
 npm run vendor        # three.js 판을 올리거나 새 기능을 쓸 때만
 ```
+
+## 배포
+
+```bash
+npm run deploy        # 필요한 파일만 dist/에 모아 Cloudflare Pages에 올림
+```
+
+이미 보낸 선물 링크가 열리도록 주소는 바꾸지 않습니다.
 
 ## 쓴 것
 
