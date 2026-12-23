@@ -6,7 +6,8 @@ import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url)),
+// 올릴 것 그대로 검사하려면: node tools/deploy.js --dry && SITE=dist node tests/page.js gift firing
+const ROOT = fileURLToPath(new URL(process.env.SITE ? `../${process.env.SITE}/` : '..', import.meta.url)),
   TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 const server = createServer(async (request, response) => {
   const path = normalize(decodeURIComponent(new URL(request.url, 'http://x').pathname)),
@@ -808,7 +809,7 @@ async function trouble() {
   // 90ms가 걸리는 아주 느린 기기에서도 해상도가 낮아진다
   const page = await open('', 600, 400);
   const [was, slow] = await page.evaluate(async () => {
-    const { currentScale, tune } = await import('./src/stage.js'),
+    const { scale: currentScale, tune } = app,
       was = currentScale();
     for (let i = 0; i < 24 * 6; i++) tune(90);
     return [was, currentScale()];
@@ -1205,6 +1206,25 @@ async function mended() {
   await run(page, 1.5);
   const later = await page.evaluate('app.state().seconds');
   ok('키를 누른 채 창을 떠나면 흙이 멈춤', later - grown < 0.2, `${grown.toFixed(2)}초 → ${later.toFixed(2)}초`);
+  await page.close();
+
+  // 보고 있지 않은 창은 절반만 그린다
+  page = await open('&shape=2', 500, 400);
+  const pace = away =>
+    page.evaluate(async off => {
+      document.hasFocus = () => !off;
+      dispatchEvent(new Event('pointermove'));
+      let n = 0,
+        was = 0;
+      for (const end = performance.now() + 1500; performance.now() < end; await new Promise(requestAnimationFrame)) {
+        if (app.U.time.value !== was) n++;
+        was = app.U.time.value;
+      }
+      return n / 1.5;
+    }, away);
+  const here = await pace(false),
+    gone = await pace(true);
+  ok('다른 창을 쓰는 동안에는 덜 그림', gone < 34 && gone < here * 0.75, `초당 ${here.toFixed(0)}장 → ${gone.toFixed(0)}장`);
   await page.close();
 }
 

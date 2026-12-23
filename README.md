@@ -62,7 +62,7 @@
 
 ### 실행
 
-빌드 과정이 없습니다. Python 3이 있으면 바로 띄울 수 있습니다.
+작업할 때는 빌드 과정이 없습니다. Python 3이 있으면 바로 띄울 수 있습니다.
 
 ```bash
 npm start             # http://127.0.0.1:4174
@@ -76,8 +76,10 @@ npm start             # http://127.0.0.1:4174
 npm install           # 검사 도구 설치
 npm test              # 모양, 주소, 소리 계산
 npm run test:page     # 실제 화면. Chrome 필요
-npm run deploy        # 필요한 파일만 모아 Cloudflare Pages에 올림
+npm run deploy        # 코드를 한 파일로 묶어 Cloudflare Pages에 올림
 ```
+
+올릴 것 그대로 검사하려면 `node tools/deploy.js --dry`로 `dist/`를 만든 뒤 `SITE=dist npm run test:page`를 실행합니다.
 
 작업실의 물건이나 빛을 바꾸면 `npm run bake`, three.js의 새 기능을 쓰거나 버전을 올리면 `npm run vendor`를 다시 실행합니다.
 
@@ -85,7 +87,14 @@ npm run deploy        # 필요한 파일만 모아 Cloudflare Pages에 올림
 
 | 위치 | 내용 |
 |---|---|
-| `src/main.js` | 화면의 흐름과 움직임 |
+| `src/main.js` | 시작하는 곳. 단추와 키보드를 잇고 한 장씩 그림 |
+| `src/state.js` | 여러 파일이 함께 쓰는 값 |
+| `src/stages.js` | 단계 바꾸기와 화면의 글 |
+| `src/world.js` | 작업실에 놓인 것들 |
+| `src/motion.js`, `src/view.js` | 흙의 움직임, 카메라 |
+| `src/making.js`, `src/touch.js` | 빚기, 그릇 만지기 |
+| `src/firing.js` | 굽는 차례 |
+| `src/gift.js`, `src/address.js` | 선물 상자, 완성한 그릇의 주소 |
 | `src/pour.js` | 유약 고르기와 붓기 |
 | `src/deco.js`, `src/paint.js` | 꾸미기 메뉴와 그림 |
 | `src/listen.js` | 목소리 분석 |

@@ -9,6 +9,8 @@ const SPRING = 17, // 문이 곧게 올라가는 높이
   FACE = Math.atan2(DOOR[2], DOOR[0]);
 const gap = y => (y <= SPRING ? WIDE : y >= CROWN ? 0 : WIDE * Math.sqrt(1 - ((y - SPRING) / (CROWN - SPRING)) ** 2));
 
+// 불을 때는 차례(초): 가마가 내려옴, 가장 뜨거움, 유약이 녹음, 가마가 떠나기 시작, 다 떠남, 다 식음
+export const BURN = { down: 2.2, hot: 6.6, melt: 5.8, lift: 8.4, gone: 10.9, calm: 13.8 };
 export function createKiln(U) {
   const P = [],
     N = [],

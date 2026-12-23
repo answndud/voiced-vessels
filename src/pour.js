@@ -17,7 +17,7 @@ const HOMES = {
   tall: [[-10.6, 25], [0.2, 23.5], [10.8, 25.5], [-5.6, 37.5], [5.4, 38]],
 }; // prettier-ignore
 // room: 지금 화면의 사정. { phase, goal, frame, plain, say2, offer }
-export function createPour({ U, cam, now, bowls, sound }, room) {
+export function createPour({ U, cam, now, bowls, sound, state, frame, plain, say2, offer }) {
   const names = document.getElementById('bowls'),
     tags = GLAZES.map((g, i) => {
       const b = document.createElement('button');
@@ -37,17 +37,17 @@ export function createPour({ U, cam, now, bowls, sound }, room) {
       homes = HOMES[wide ? 'wide' : 'tall'],
       words = document.querySelector('[data-for="glaze"]'),
       was = { ...cam },
-      now_ = room.phase;
+      now_ = state.phase;
     homes.forEach(([r, f], i) => bowls.place(i, onTable(r, f), wide ? onTable(r + 46, f - 4) : onTable(r * 1.3, f + 44)));
     words.style.transform = '';
     const text = words.getBoundingClientRect(),
       p = new THREE.Vector3(),
       spot = (x, y, z) => (p.set(x, y, z).project(camera), [((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight]);
     Object.assign(cam, { gx: 0, gy: 0, gz: 1, side: 1, toPitch: wide ? 20 : 21, toZoom: 1, toX: 0, toY: 0 });
-    room.phase = 'glaze';
+    state.phase = 'glaze';
     let top;
     for (let n = 0; n < 7; n++) {
-      room.frame(0, true);
+      frame(0, true);
       const box = [1e9, 1e9, -1e9, -1e9];
       for (const [r, f] of homes) {
         const [x, y] = spot(...onTable(r, f).setY(TABLE + 2.45)),
@@ -57,9 +57,9 @@ export function createPour({ U, cam, now, bowls, sound }, room) {
         box[2] = Math.max(box[2], x + half);
         box[3] = Math.max(box[3], y + half * 0.8);
       }
-      const broad = Math.max(...room.goal.R),
-        head = spot(0, room.goal.H, 0)[1] - 10,
-        left = spot(-Math.cos(YAW) * broad, room.goal.H / 2, Math.sin(YAW) * broad)[0],
+      const broad = Math.max(...state.goal.R),
+        head = spot(0, state.goal.H, 0)[1] - 10,
+        left = spot(-Math.cos(YAW) * broad, state.goal.H / 2, Math.sin(YAW) * broad)[0],
         low = wide ? innerHeight - 10 : text.top - 8, // 사발의 아래 끝이 넘지 말아야 할 선
         high = wide ? text.height + 26 : 44, // 가로 화면에서는 사발 위에 글이 놓일 자리를 남긴다
         over = wide
@@ -79,15 +79,15 @@ export function createPour({ U, cam, now, bowls, sound }, room) {
     }
     const { gx, gy, gz } = cam;
     Object.assign(cam, was, { gx, gy, gz });
-    room.phase = now_;
-    room.frame(0);
+    state.phase = now_;
+    frame(0);
     if (wide)
       words.style.transform = `translate(${Math.round(Math.min(0, innerWidth - 16 - text.right))}px, ${Math.round(Math.min(top - 14, innerHeight * 0.36) - text.bottom)}px)`;
   }
   // 화면에서 사발이 차지하는 너비
   const nameSize = at => (innerHeight / (2 * Math.tan((camera.fov / 2) * DEG)) / camera.position.distanceTo(at)) * 9.2;
   function dip(i) {
-    if (room.phase !== 'glaze' || bowls.busy || bowls.here < 0.9) return;
+    if (state.phase !== 'glaze' || bowls.busy || bowls.here < 0.9) return;
     const c = U.coat.value;
     if (c.y > 0) {
       U.rawA.value.copy(U.rawB.value);
@@ -103,20 +103,20 @@ export function createPour({ U, cam, now, bowls, sound }, room) {
     bowls.pour(i, new THREE.Vector3(side.x * rim, now.H, side.z * rim), side);
     sound.pour(GLAZES[i].special[0] > 0);
     press(tags, tags[i]);
-    room.plain(i);
-    room.say2('');
-    room.offer('heat', false);
+    plain(i);
+    say2('');
+    offer('heat', false);
   }
   const seenAt = new THREE.Vector3();
   let chosen = null;
   function serve(dt) {
-    const on = room.phase === 'glaze';
+    const on = state.phase === 'glaze';
     bowls.show(on);
     const poured = bowls.step(dt),
       c = U.coat.value;
     if (poured !== null) c.y = Math.max(c.y, poured);
     if (c.y >= 1 || !bowls.busy) c.z = Math.max(0, c.z - dt / 2.4);
-    if (on && c.y >= 1) room.offer('heat', true);
+    if (on && c.y >= 1) offer('heat', true);
     // 붓는 동안 이름표가 잠기면 고르던 자리를 기억했다가 돌려준다
     if (names.contains(document.activeElement)) chosen = document.activeElement;
     names.inert = !on || bowls.busy;
