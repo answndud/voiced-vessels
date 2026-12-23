@@ -150,21 +150,24 @@ const air = U =>
     `${LIGHT} ${DEPTH} uniform mat4 inv; uniform vec3 eye; void main(){ vec4 f=inv*vec4(vUv*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-eye); vec4 g=inv*vec4(0.,0.,1.,1.); float len=min(far(vUv)/max(.2,dot(d,normalize(g.xyz/g.w-eye))),230.); float j=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584)))),s=0.;
       for(int i=0;i<20;i++){ vec3 p=eye+d*(30.+(len-30.)*(float(i)+j)/20.); if(p.x>${ROOM.x0}.) s+=sunbeam(p)*(.7+.6*textureLod(tNoise,p.xy*.004+p.z*.003+time*.002,1.).r); } outColor=vec4(s/20.*max(0.,len-30.)/200.); }`,
   );
+// open: 눈이 불빛에 맞춰 조리개를 조이는 정도, fire: 뜨거운 공기의 아지랑이
+export const tone = { open: { value: 1 }, fire: { value: 0 } };
 const finalMat = full(
-  { ...common, time: { value: 0 }, haze: { value: 0.1 } },
-  `uniform sampler2D t,tHalf,tBlur,tAir; uniform vec2 texel; uniform float time,aspect,haze; ${DEPTH}
+  { ...common, time: { value: 0 }, haze: { value: 0.1 }, open: tone.open, fire: tone.fire },
+  `uniform sampler2D t,tHalf,tBlur,tAir; uniform vec2 texel; uniform float time,aspect,haze,open,fire; ${DEPTH}
   // AgX(Troy Sobotka)의 곡선을 다항식으로 옮긴 것. 밝은 곳이 사진처럼 부드럽게 색을 잃는다
   vec3 agx(vec3 c){ const mat3 A=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104); const mat3 Z=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
     c=A*c; c=clamp((log2(max(c,1e-6))+12.47393)/(4.026069+12.47393),0.,1.); vec3 x2=c*c,x4=x2*x2; c=15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232; float l=dot(c,vec3(.2126,.7152,.0722)); c=pow(max(c,0.),vec3(1.62)); l=pow(max(l,0.),1.62); c=l+(c-l)*1.22; return clamp(Z*c,0.,1.); }
-  void main(){ vec3 c=texture(t,vUv).rgb; vec3 lo=(texture(t,vUv+vec2(texel.x,0.)).rgb+texture(t,vUv-vec2(texel.x,0.)).rgb+texture(t,vUv+vec2(0.,texel.y)).rgb+texture(t,vUv-vec2(0.,texel.y)).rgb)*.25; c=max(vec3(0.),c+clamp((c-lo)*.45,-.10*min(lo,c),.10*min(lo,c*2.)));
+  void main(){ vec2 vUv=vUv; if(fire>.01) vUv+=vec2(sin(vUv.y*47.-time*7.+sin(vUv.x*19.+time*3.)*2.),.35*sin(vUv.x*31.+time*5.))*.0006*fire*smoothstep(.62,.1,length((vUv-.5)*vec2(aspect,1.)));
+    vec3 c=texture(t,vUv).rgb; vec3 lo=(texture(t,vUv+vec2(texel.x,0.)).rgb+texture(t,vUv-vec2(texel.x,0.)).rgb+texture(t,vUv+vec2(0.,texel.y)).rgb+texture(t,vUv-vec2(0.,texel.y)).rgb)*.25; c=max(vec3(0.),c+clamp((c-lo)*.45,-.10*min(lo,c),.10*min(lo,c*2.)));
     vec4 b=texture(tBlur,vUv);
     // 흐린 배경은 절반 크기라 경계가 거칠다. 또렷한 물건의 윤곽은 원래 크기의 거리로 지킨다
     float own=min(coc(far(vUv)),min(min(coc(far(vUv+vec2(texel.x,0.))),coc(far(vUv-vec2(texel.x,0.)))),min(coc(far(vUv+vec2(0.,texel.y))),coc(far(vUv-vec2(0.,texel.y))))));
     c=mix(c,b.rgb,smoothstep(.0004,.0022,min(b.a,own)));
-    vec3 glow=textureLod(tHalf,vUv,3.).rgb*.3+textureLod(tHalf,vUv,4.5).rgb*.4+textureLod(tHalf,vUv,6.).rgb*.3; c=mix(c,glow,.055);
+    vec3 glow=textureLod(tHalf,vUv,3.).rgb*.3+textureLod(tHalf,vUv,4.5).rgb*.4+textureLod(tHalf,vUv,6.).rgb*.3; c=mix(c,glow,.055+.16*fire);
     vec2 o=texel*6.; float a=(texture(tAir,vUv+o).r+texture(tAir,vUv-o).r+texture(tAir,vUv+vec2(o.x,-o.y)).r+texture(tAir,vUv+vec2(-o.x,o.y)).r)*.25; c+=vec3(1.,.86,.66)*a*haze;
     vec2 d=vUv-.5; d.x*=mix(1.,aspect,.5); c*=1.-smoothstep(.3,1.15,length(d))*.42;
-    c=agx(c*vec3(1.36,1.42,1.54)); float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*91.,vec2(12.9898,78.233)))*43758.5453); outColor=vec4(c+(g-.5)*.014,1.); }`,
+    c=agx(c*open*vec3(1.36,1.42,1.54)); float g=fract(sin(dot(gl_FragCoord.xy+fract(time)*91.,vec2(12.9898,78.233)))*43758.5453); outColor=vec4(c+(g-.5)*.014,1.); }`,
 );
 let airMat;
 export const skip = {}; // 검사용: 어느 단계가 무거운지 잴 때 쓴다

@@ -105,6 +105,8 @@ const tidy = (list, a, b, otherwise) => Array.from(list, v => (Number.isFinite(v
 
 /* ---------- 소리 낸 시간과 높이 ---------- */
 export const CELLS = 48;
+export const GROOVE = 192; // 나선 홈에 담는 소리의 크기. 바닥에서 입구까지 높이 순서
+export const TURNS = 9; // 홈이 감아 오르는 바퀴 수
 export const LONGEST = 12;
 // 짧은 말도 그릇다운 키를 얻도록 처음에 빨리, 뒤로 갈수록 천천히 오른다. t와 결과는 0~1
 export const riseAt = t => clamp(t, 0, 1) ** 0.6;
@@ -117,7 +119,28 @@ export const secondsFor = t => 3 + 9 * clamp((tallAt(t) - 9) / 17, 0, 1) ** (1 /
 
 // voice: { seconds, pitch[](반음, 절대값이어도 된다. 소리가 없으면 null), loud[] 0~1, breath[] 0~1, wobble[] 0~1, marks[] 숨 쉰 높이 0~1(없어도 된다), seed, free 자유도 '상'인지 }
 export function vessel(voice) {
-  if (voice.free) return rawVessel(voice);
+  const shape = voice.free ? rawVessel(voice) : fairVessel(voice);
+  shape.G = grooveOf(voice);
+  // 치면 나는 가락(반음). 속삭임처럼 음높이가 거의 없으면 크고 작음이 가락이 된다
+  const known = voice.pitch.filter(p => Number.isFinite(p)).length;
+  shape.tune =
+    known > voice.pitch.length * 0.12
+      ? Array.from(fill(Array.from(voice.pitch)))
+      : voice.loud.map(l => 60 + 9 * (clamp(Number.isFinite(l) ? l : 0.5, 0, 1) - 0.5));
+  return shape;
+}
+// 홈의 깊이 192칸. 없으면 크기 48칸에서 만든다
+function grooveOf(voice) {
+  const from = voice.groove || voice.loud,
+    n = from.length;
+  return Float32Array.from({ length: GROOVE }, (_, i) => {
+    const x = clamp(((i + 0.5) / GROOVE) * n - 0.5, 0, n - 1),
+      j = Math.min(n - 2, Math.floor(x)),
+      v = mix(from[j], from[j + 1], x - j);
+    return clamp(Number.isFinite(v) ? v : 0, 0, 1);
+  });
+}
+function fairVessel(voice) {
   const seconds = clamp(Number.isFinite(voice.seconds) ? voice.seconds : 3, 3, 12);
   const raw = fill(Array.from(voice.pitch));
   const usual = median(raw);
@@ -248,6 +271,12 @@ export function rising(t, laid = [], to = null, u = 0, free = false) {
   }
   if (!free) lay(shape.R, (LIMIT.slope * (H - FOOT)) / (ROWS - 1));
   const bottom = floorOf(shape);
+  // 지금 낸 소리는 바로 홈으로 새겨진다. 손질하는 동안 흙덩이였던 곳까지 이어진다
+  shape.G = Float32Array.from({ length: GROOVE }, (_, i) => {
+    const h = (i + 0.5) / GROOVE,
+      cut = h > part ? read((h - part) / (1 - part || 1), 3) * open : 0;
+    return laid.length ? mix(cut, to?.G?.[i] ?? 0, e) : 0;
+  });
   shape.floor = mix(mix(H - 0.42, Math.max(bottom, part * H * 0.82), open), bottom, e);
   return shape;
 }

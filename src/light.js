@@ -22,9 +22,12 @@ export function pane(y, z) {
 const v3 = a => `vec3(${a.map(n => n.toFixed(5)).join(',')})`;
 const f = n => `(${n.toFixed(4)})`;
 const W = WINDOW;
+// 종 모양 가마의 크기와, 문이 난 쪽(카메라가 있는 쪽)
+export const BELL = { out: 19.6, inn: 15.7, tall: 38 };
+export const DOOR = [Math.sin((23 * Math.PI) / 180), 0, Math.cos((23 * Math.PI) / 180)];
 export const LIGHT = `
 const vec3 SUN=${v3(SUN)}, SUNLIGHT=${v3(SUNLIGHT)}, SKY=${v3(SKY)};
-uniform sampler2D tNoise, tWalls; uniform float time, uTop, uRmax;
+uniform sampler2D tNoise, tWalls; uniform float time, uTop, uRmax, uBell, heat;
 float saturate1(float x){ return clamp(x,0.,1.); }
 float cover(float d,float w,float b){ return smoothstep(-b,b,d+w)-smoothstep(-b,b,d-w); }
 // 햇빛이 창살과 나뭇잎 사이로 드는 정도. 창에서 멀수록 가장자리가 흐려진다
@@ -41,6 +44,31 @@ float sunbeam(vec3 p){
   float big=textureLod(tNoise,l+s*.0016,2.).r, leaf=textureLod(tNoise,l*2.7+s*.007+.37,2.6).g;
   float shade=smoothstep(.50,.66,big*.62+leaf*.42+(q.y-52.)*.0016);
   return a*(1.-.8*shade);
+}
+// 가마(위에서 내려와 그릇을 씌우는 종). uBell: 아래 끝의 높이. 내려와 있지 않으면 아주 높다
+const float BELL=${f(BELL.out)}, BELLIN=${f(BELL.inn)}, BELLTALL=${f(BELL.tall)};
+const vec3 DOOR=${v3(DOOR)};
+// 달아오른 물건이 스스로 내는 빛. t: 0 차가움 ~ 1 노란 불빛
+vec3 ember(float t){ t=max(t,0.); float a=t*t*t; return vec3(9.*a,3.7*a*t*t,.85*a*a*t*t); }
+// 햇빛이 가마에 가리지 않는 정도
+float bellClear(vec3 p,vec3 d,float soft){
+  if(uBell>90.) return 1.;
+  float a=dot(d.xz,d.xz)+1e-5,b=dot(p.xz,d.xz),c=dot(p.xz,p.xz); float t=-b/a, near=sqrt(max(0.,c-b*b/a)), D=sqrt(max(0.,b*b-a*(c-BELL*BELL)))/a; float t1=t+D; if(t1<=0.) return 1.;
+  float k=soft*max(t1,1.)+.3, y1=p.y+d.y*t1, y0=c<BELL*BELL?y1:p.y+d.y*(t-D); float lo=min(y0,y1),hi=max(y0,y1);
+  return 1.-smoothstep(BELL+k,BELL-k,near)*smoothstep(uBell-k,uBell+k,hi)*smoothstep(uBell+BELLTALL+k,uBell+BELLTALL-k,lo);
+}
+// 창에서 오는 부드러운 빛이 가마 안팎에서 남는 정도
+float bellShade(vec3 p){
+  if(uBell>90.) return 1.; float r=length(p.xz);
+  float in_=smoothstep(uBell-7.,uBell+9.,p.y)*.84, out_=.62*smoothstep(26.,3.,uBell-p.y)*smoothstep(46.,BELL,r);
+  return 1.-mix(in_,out_,smoothstep(BELLIN,BELLIN+1.5,r));
+}
+// 가마 안의 불빛, 그리고 문으로 새어 나온 불빛
+vec3 fireLight(vec3 p,vec3 n){
+  if(heat<.01||uBell>90.) return vec3(0.); float r=length(p.xz); vec3 e=ember(heat)*(.93+.07*sin(time*7.+sin(time*3.1)*2.));
+  float in_=smoothstep(uBell-5.,uBell+5.,p.y)*smoothstep(BELLIN+1.,BELLIN-.5,r);
+  vec3 q=DOOR*BELL*.7+vec3(0.,uBell+13.,0.)-p; float l=dot(q,q); q/=sqrt(l); float out_=max(0.,dot(n,q))*max(0.,dot(normalize(p.xz+1e-4),DOOR.xz)-.1)*150./(l+60.)*step(BELLIN,r);
+  return e*(in_+out_*.8);
 }
 vec2 wallAt(float y){ return textureLod(tWalls,vec2(clamp(y/uTop,0.,1.)*(127./128.)+.5/128.,.5),0.).rg; }
 // 점 p에서 d 쪽을 볼 때 그릇이 가리지 않는 정도. soft는 빛의 크기(탄젠트). 그릇은 돌림대칭이라 옆모습만으로 계산된다

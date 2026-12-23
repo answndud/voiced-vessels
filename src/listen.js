@@ -1,6 +1,6 @@
 // 소리 → 값. 분석은 순수 계산이라 Node에서도 돈다. 마이크를 만지는 것은 맨 아래 openMic뿐이다.
 // 소리 표본은 분석하는 자리에서 덮어써 버리고, 어디에도 저장하거나 보내지 않는다.
-import { CELLS, freeWidth, keepWidths, LONGEST, riseAt, secondsFor } from './shape.js';
+import { CELLS, freeWidth, GROOVE, keepWidths, LONGEST, riseAt, secondsFor } from './shape.js';
 
 export const HOP = 0.02;
 export const SHORTEST = 0.4; // 이보다 짧으면 끝내지 않고 기다린다. 명세의 0.8초로는 "안녕"이 끝나지 않는다
@@ -139,7 +139,7 @@ export function createTake(free = false) {
       ? mix(calm, freeWidth(loud, clamp(up, -8, 8)), 0.42)
       : mix(calm, clamp(1 + 1.1 * (loud - 0.5) - 0.045 * up, 0.5, 1.6), 0.24);
     frames.push(f);
-    laid.push([calm, f.pitch === null ? Math.max(f.hiss, 0.5) : f.hiss * 0.5]);
+    laid.push([calm, f.pitch === null ? Math.max(f.hiss, 0.5) : f.hiss * 0.5, 0, loud]);
   }
   return {
     free,
@@ -246,10 +246,10 @@ export function voiceOf({ frames, pauses = [], laid = [], free = false }) {
   );
 
   // 시간 → 높이. 아래쪽 칸일수록 짧은 시간을 담는다
-  const cells = (list, skip) =>
-    Array.from({ length: CELLS }, (_, i) => {
-      const a = riseAt.back(i / CELLS) * count,
-        b = Math.max(a + 1, riseAt.back((i + 1) / CELLS) * count);
+  const cells = (list, skip, many = CELLS) =>
+    Array.from({ length: many }, (_, i) => {
+      const a = riseAt.back(i / many) * count,
+        b = Math.max(a + 1, riseAt.back((i + 1) / many) * count);
       let s = 0,
         w = 0;
       for (let k = Math.floor(a); k < b && k < count; k++) {
@@ -266,6 +266,7 @@ export function voiceOf({ frames, pauses = [], laid = [], free = false }) {
     loud: cells(loud).map(v => v ?? 0.5),
     breath: cells(breath).map(v => v ?? 0),
     wobble: smooth(cells(wobble).map(v => v ?? 0), 1.2), // prettier-ignore
+    groove: smooth(cells(loud, false, GROOVE).map(v => v ?? 0), 0.7), // prettier-ignore
     marks: pauses.map(p => riseAt(p / count)).filter(h => h > 0.06 && h < 0.94),
   };
   if (free) out = keepWidths(out, cellsOf(laid, 0));
@@ -273,9 +274,9 @@ export function voiceOf({ frames, pauses = [], laid = [], free = false }) {
   return out;
 }
 // 시간순으로 쌓은 값 → 높이 48칸. 칸 한가운데의 값
-export const cellsOf = (laid, k) =>
-  Array.from({ length: CELLS }, (_, i) => {
-    const x = riseAt.back((i + 0.5) / CELLS) * (laid.length - 1),
+export const cellsOf = (laid, k, many = CELLS) =>
+  Array.from({ length: many }, (_, i) => {
+    const x = riseAt.back((i + 0.5) / many) * (laid.length - 1),
       j = Math.floor(x),
       b = laid[Math.min(j + 1, laid.length - 1)];
     return laid[j][k] + (b[k] - laid[j][k]) * (x - j);

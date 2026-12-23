@@ -330,7 +330,7 @@ export function buildStudio() {
       p.setXYZ(i, x * 9 * k, Math.max(-0.75, y) * 6.2 * k, z * 7.6 * k);
     }
     g.computeVertexNormals();
-    add(g, MAT.clay, '#6f6157', [42, TABLE + 4.4, -26], [0, 0.4, 0]);
+    add(g, MAT.clay, '#6f6157', [70, TABLE + 4.4, -44], [0, 0.4, 0]);
   }
   // 창턱: 작은 병과 푸른 가지
   const sill = W.y0;
@@ -461,11 +461,11 @@ export function createStudio(U, light) {
         // 그릇이 가리는 빛
         float win=1.,open=1.; float r=length(vP.xz);
         if(vP.y<.5&&vP.y>-6.&&r<46.){ bool up=vP.y>-1.2; vec2 q=clamp(vP.xz/80.+.5,.004,.996); vec2 k=texture(tPot,vec2((q.x+(up?0.:1.))*.5,q.y)).rg; float e=smoothstep(46.,34.,r); win=mix(1.,k.x,e); open=mix(1.,k.y,e); }
-        float sun=max(0.,dot(n,SUN)); if(sun>0.&&(vM==11||dot(vN,SUN)>0.)){ sun*=sunbeam(vP); if(sun>.001){ sun*=still(vP+n*.4); sun*=potClear(vP,SUN,.022,.25,false,16); } } else sun=0.;
+        float sun=max(0.,dot(n,SUN)); if(sun>0.&&(vM==11||dot(vN,SUN)>0.)){ sun*=sunbeam(vP); if(sun>.001){ sun*=still(vP+n*.4); sun*=potClear(vP,SUN,.022,.25,false,16)*bellClear(vP,SUN,.012); } } else sun=0.;
         vec3 base=normalize(vN); float tilt=vM==11?1.:clamp(1.+1.6*dot(n-base,normalize(vec3(-1.,.35,.1))),.3,1.8);
-        vec3 E=vL.rgb*open+SKY*vL.a*win*tilt; if(vM==11) E+=SUNLIGHT*sunbeam(vP)*.22;
+        float under=bellShade(vP); vec3 E=(vL.rgb*open+SKY*vL.a*win*tilt)*under+fireLight(vP,n); if(vM==11) E+=SUNLIGHT*sunbeam(vP)*.22;
         vec3 col=c*(E+SUNLIGHT*sun);
-        if(gloss>.5){ float nv=max(saturate1(dot(n,V)),vM==4?.22:0.); vec3 R=reflect(-V,n); if(vN.y>.9) R=normalize(vec3(R.x,max(R.y,.03),R.z)); float F=(spec+(1.-spec)*pow(1.-nv,5.)*(1.-rough*.85)); vec3 env=textureLod(tEnv,R,rough*7.).rgb; if(vP.y<.5&&r<17.5){ float hit=potClear(vP,R,.1+rough*.9,.3,false,8); env=mix(mix(vec3(.10,.09,.08),vec3(.12,.16,.13),1.-wet)*dot(E,vec3(.4)),env,hit); }
+        if(gloss>.5){ float nv=max(saturate1(dot(n,V)),vM==4?.22:0.); vec3 R=reflect(-V,n); if(vN.y>.9) R=normalize(vec3(R.x,max(R.y,.03),R.z)); float F=(spec+(1.-spec)*pow(1.-nv,5.)*(1.-rough*.85)); vec3 env=textureLod(tEnv,R,rough*7.).rgb; if(vP.y<.5&&r<17.5){ env=mix(ember(heat)*.7,env,under); float hit=potClear(vP,R,.1+rough*.9,.3,false,8); env=mix(mix(vec3(.10,.09,.08),vec3(.12,.16,.13),1.-wet)*dot(E,vec3(.4)),env,hit); }
           col+=F*env*mix(1.,.75,rough); vec3 H=normalize(V+SUN); float a=rough*rough+.002,d=saturate1(dot(n,H)); d=d*d*(a*a-1.)+1.; col+=SUNLIGHT*sun*min(6.,F*a*a/(4.*d*d+1e-4)); }
         outColor=vec4(min(col,vec3(vM==4?3.:14.)),1.);
       }`,

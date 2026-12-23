@@ -201,5 +201,29 @@ ok(
     `평균 차이가 가장 큰 것도 ${moved.toFixed(2)}cm, 굴곡은 최대 ${kept.toFixed(1)}cm`,
   );
 }
+/* ---------- 나선 홈과 울림 ---------- */
+{
+  const { GROOVE, SAMPLES, vessel } = await import('../src/shape.js'),
+    { body, noteAt, struck } = await import('../src/ring.js');
+  let worst = 0,
+    broken = 0;
+  for (const s of SAMPLES.map(vessel)) {
+    if (s.G.length !== GROOVE || !s.G.every(v => v >= 0 && v <= 1)) broken++;
+    const usual = [...s.tune].sort((a, b) => a - b)[s.tune.length >> 1],
+      home = noteAt(s, s.tune.indexOf(usual) / (s.tune.length - 1));
+    for (let i = 0; i < s.tune.length; i++) {
+      const far = noteAt(s, i / (s.tune.length - 1)) - home - Math.max(-13, Math.min(13, (s.tune[i] - usual) * 1.25));
+      worst = Math.max(worst, Math.abs(far));
+    }
+    for (const fired of [true, false]) {
+      const w = struck(48000, { midi: noteAt(s, 0.5), ...body(s), fired });
+      if (!w.every(Number.isFinite) || w.reduce((a, b) => Math.max(a, Math.abs(b)), 0) > 0.6 || Math.abs(w[w.length - 1]) > 0.001) broken++;
+    }
+  }
+  ok('홈과 울림에 잘못된 값이 없음', !broken, `${broken}`);
+  ok('울림이 말의 오르내림에서 반음 두 개 안쪽으로만 벗어남', worst < 2, `${worst.toFixed(2)}반음`);
+  const hush = vessel({ ...SAMPLES[0], pitch: SAMPLES[0].pitch.map(() => null) });
+  ok('속삭임도 높이마다 음이 다름', Math.abs(noteAt(hush, 0.05) - noteAt(hush, 0.55)) > 1);
+}
 console.log(failed ? `${failed}개 실패` : '모두 통과');
 process.exitCode = failed ? 1 : 0;

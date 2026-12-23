@@ -1,0 +1,108 @@
+// 작업실의 주변 소리. 모두 계산으로 만들고, 사용자가 켜기 전에는 아무것도 시작하지 않는다.
+// 길이가 서로 다른 잡음을 겹치고 새소리는 그때그때 새로 지어, 되풀이되는 자리가 들리지 않는다.
+export function createSound(ring) {
+  let on = false,
+    parts = null,
+    held = false,
+    bird = 6,
+    ting = 0;
+  const now = { wheel: 0, fire: 0 };
+  function build() {
+    const c = ring.open(),
+      all = new GainNode(c, { gain: 0 });
+    all.connect(ring.out);
+    // 갈색 잡음 한 겹. seconds가 서로 달라 함께 되풀이되지 않는다
+    const layer = (seconds, type, frequency, Q, level) => {
+      const n = Math.round(c.sampleRate * seconds),
+        b = c.createBuffer(1, n, c.sampleRate),
+        d = b.getChannelData(0),
+        mend = Math.round(c.sampleRate * 0.5);
+      let v = 0;
+      const raw = new Float32Array(n + mend);
+      for (let i = 0; i < raw.length; i++) raw[i] = v = v * 0.985 + (Math.random() * 2 - 1) * 0.12;
+      for (let i = 0; i < n; i++) d[i] = i < mend ? raw[i] * Math.sqrt(i / mend) + raw[n + i] * Math.sqrt(1 - i / mend) : raw[i]; // 이음매를 겹쳐 지운다
+      const s = new AudioBufferSourceNode(c, { buffer: b, loop: true }),
+        f = new BiquadFilterNode(c, { type, frequency, Q }),
+        g = new GainNode(c, { gain: level });
+      s.connect(f).connect(g).connect(all);
+      s.start();
+      return { g: g.gain, f: f.frequency };
+    };
+    parts = {
+      all: all.gain,
+      air: layer(7.3, 'lowpass', 420, 0.3, 0.05),
+      leaf: layer(11.9, 'bandpass', 2300, 0.5, 0.016),
+      wheel: layer(5.1, 'lowpass', 130, 0.6, 0),
+      fire: layer(6.7, 'lowpass', 210, 0.4, 0),
+      roar: layer(9.1, 'bandpass', 620, 0.6, 0),
+      out: all,
+    };
+  }
+  // 멀리 있는 새: 서너 마디를 그때그때 다르게 짓는다
+  function sing() {
+    const c = ring.context,
+      t0 = c.currentTime + 0.05,
+      low = 2100 + Math.random() * 1100,
+      far = 0.006 + Math.random() * 0.007,
+      soft = new BiquadFilterNode(c, { type: 'lowpass', frequency: 3600 }),
+      side = new StereoPannerNode(c, { pan: -0.8 + Math.random() * 0.7 });
+    soft.connect(side).connect(parts.out);
+    let t = t0;
+    for (let n = 2 + Math.floor(Math.random() * 4); n--;) {
+      const o = new OscillatorNode(c),
+        g = new GainNode(c, { gain: 0 }),
+        long = 0.07 + Math.random() * 0.13,
+        a = low * (0.92 + Math.random() * 0.3);
+      o.frequency.setValueAtTime(a, t);
+      o.frequency.exponentialRampToValueAtTime(a * (0.82 + Math.random() * 0.42), t + long);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(far, t + long * 0.35);
+      g.gain.linearRampToValueAtTime(0, t + long);
+      o.connect(g).connect(soft);
+      o.start(t);
+      o.stop(t + long + 0.02);
+      t += long + 0.05 + Math.random() * 0.16;
+    }
+  }
+  return {
+    get on() {
+      return on;
+    },
+    set(v) {
+      on = v;
+      if (on && !parts) build();
+      else if (on) ring.open();
+    },
+    // 빚는 동안은 완전히 조용하다
+    hold(v) {
+      held = v;
+      if (!ring.context) return;
+      if (v) ring.context.suspend().catch(() => {});
+      else if (on) ring.open();
+    },
+    // wheel: 물레 빠르기 0~1, fire: 불 0~1, cooling: 식는 중인지, shape: 식는 그릇
+    step(dt, { wheel, fire, cooling }) {
+      if (!parts) return;
+      const t = ring.context.currentTime,
+        to = (p, v, k = 0.25) => p.setTargetAtTime(v, t, k);
+      to(parts.all, on && !held ? 1 : 0, 0.4);
+      if (!on || held) return;
+      now.wheel += (wheel - now.wheel) * Math.min(1, dt * 3);
+      now.fire += (fire - now.fire) * Math.min(1, dt * 3);
+      to(parts.air.g, 0.05 * (1 - 0.6 * now.fire));
+      to(parts.wheel.g, 0.09 * now.wheel);
+      to(parts.fire.g, 0.3 * now.fire * (0.85 + 0.3 * Math.random()), 0.12);
+      to(parts.roar.g, 0.045 * now.fire * (0.6 + 0.8 * Math.random()), 0.09);
+      if (now.fire < 0.1 && (bird -= dt) < 0) {
+        sing();
+        bird = 5 + Math.random() * 13;
+      }
+      // 식으면서 유약에 금이 가는 소리
+      if (cooling && (ting -= dt) < 0) {
+        ring.tick(cooling);
+        ting = 0.35 + Math.random() * 1.1;
+      }
+      if (!cooling) ting = 0.7;
+    },
+  };
+}

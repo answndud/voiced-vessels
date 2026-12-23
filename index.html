@@ -25,9 +25,17 @@
     <div class="acts"><button type="button" id="instead">손으로 빚기</button><button type="button" id="finish">다 빚었어요</button><a id="outside" hidden>다른 브라우저로 열기</a></div>
   </div>
   <div data-for="done">
-    <div class="acts"><button type="button" id="redo">다시 빚기</button><button type="button" id="fire">이대로 굽기</button></div>
+    <div class="acts"><button type="button" id="redo">다시 빚기</button><button type="button" id="fire">유약 입히기</button></div>
+  </div>
+  <div data-for="glaze">
+    <p id="which" class="line" role="status"></p>
+    <div class="acts"><button type="button" id="redo2">다시 빚기</button><button type="button" id="heat">가마에 굽기</button></div>
+  </div>
+  <div data-for="kiln">
+    <div class="acts"><button type="button" id="skip">건너뛰기</button></div>
   </div>
   <div data-for="fired">
+    <p id="knock" class="line">톡 치거나 위아래로 훑어 보세요</p>
     <div class="acts"><button type="button" id="anew">새로 빚기</button><button type="button" id="adorn">꾸미기</button><button type="button" id="photo">사진 저장</button></div>
   </div>
   <div data-for="deco">
@@ -45,6 +53,8 @@
     <div class="acts"><button type="button" id="adorned">다 됐어요</button></div>
   </div>
 </main>
+<div id="bowls" role="group" aria-label="유약 고르기" inert></div>
+<button type="button" id="sound" aria-pressed="false">소리 켜기</button>
 <div id="sorry" role="alert" hidden><p></p><button type="button">다시 열기</button></div>
 <noscript>이 작품을 보려면 자바스크립트를 켜 주세요.</noscript>
 <script>

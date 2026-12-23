@@ -363,7 +363,14 @@ p {
   display: grid;
   justify-items: start;
 }
-#hint {
+/* 아직 유약을 입히지 않았으면 흐리게 기다린다 */
+#heat.away {
+  visibility: visible;
+  opacity: 0.4;
+  pointer-events: none;
+}
+#hint,
+.line {
   min-height: 1.6em;
   font:
     400 clamp(21px, 1.75vw, 27px)/1.6 'Apple Myungjo',
@@ -376,8 +383,66 @@ p {
   word-break: keep-all;
   transition: opacity 0.6s;
 }
-#hint.away {
+#hint.away,
+.line.away {
   opacity: 0;
+}
+/* 사발에 적힌 이름. 자리는 화면 속 사발을 따라간다 */
+#bowls {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.35s,
+    visibility 0.35s;
+}
+#bowls.shown {
+  opacity: 1;
+  visibility: visible;
+}
+#bowls button {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding-top: 1.1em;
+  color: #f7eddc;
+  font-family: 'Apple Myungjo', AppleMyungjo, 'Noto Serif KR', 'Noto Serif CJK KR', 'Nanum Myeongjo', Batang, serif;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 3px #1a0d05cc;
+}
+#bowls.shown button {
+  pointer-events: auto;
+}
+#bowls:not(.shown) button {
+  pointer-events: none;
+}
+#sound {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  top: max(10px, env(safe-area-inset-top));
+  padding: 0 18px;
+  margin-right: -14px;
+  font-size: 14px;
+  color: #2b2119;
+  text-shadow:
+    0 0 3px #efe5d4,
+    0 0 6px #efe5d4,
+    0 0 14px #efe5d4;
+  transition: color 0.8s;
+}
+.dark #sound {
+  text-shadow: 0 0 6px #1d1510;
+}
+.dark #sound,
+.dark main {
+  color: #f6ecdb;
+}
+.trouble #sound,
+.trouble #bowls {
+  visibility: hidden;
 }
 @media (hover: hover) {
   .acts button:hover::after,
@@ -398,16 +463,21 @@ p {
   main:has([data-for='deco'].shown) {
     left: min(67.5%, 100% - 336px);
   }
+  /* 유약을 고를 때 글은 사발 위의 벽으로 올라간다 */
+  main > [data-for='glaze'] {
+    transform: translateY(-13vh);
+  }
   main {
     left: 67.5%;
     top: 50%;
-    transform: translateY(-62%);
+    transform: translateY(-74%);
     color: #221910;
   }
   .acts {
     margin: 26px 0 6px;
   }
-  #hint {
+  #hint,
+  .line {
     max-width: 27vw;
   }
 }
