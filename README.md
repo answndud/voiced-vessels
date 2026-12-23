@@ -96,6 +96,12 @@ npm run deploy        # 필요한 파일만 모아 Cloudflare Pages에 올림
 
 </details>
 
+## 사용 조건
+
+작품은 누구나 자유롭게 즐기고, 직접 빚은 그릇의 사진과 선물 링크도 마음껏 나눌 수 있습니다.
+다만 이 저장소의 코드, 그림, 직접 녹음한 소리를 복제하거나 고쳐 쓰거나 다시 배포하는 것은 허락하지 않습니다. 모든 권리는 만든 사람에게 있습니다.
+three.js는 예외이며 MIT 라이선스를 따릅니다.
+
 ## 출처
 
 - [three.js](https://threejs.org): MIT 라이선스 ([전문](vendor/three-LICENSE))

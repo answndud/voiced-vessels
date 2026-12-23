@@ -1,6 +1,7 @@
 {
   "name": "voiced-vessels",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 4174 --bind 127.0.0.1",
