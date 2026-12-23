@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url)),
   dist = join(root, 'dist');
 rmSync(dist, { recursive: true, force: true });
-for (const name of ['index.html', '404.html', 'styles.css', 'preview.jpg', 'src', 'vendor', 'light', 'sounds'])
+for (const name of ['index.html', '404.html', 'styles.css', 'preview.jpg', 'cover.jpg', 'gift', 'src', 'vendor', 'light', 'sounds'])
   cpSync(join(root, name), join(dist, name), {
     recursive: true,
     filter: from => !basename(from).startsWith('.') && !from.endsWith('.md'),

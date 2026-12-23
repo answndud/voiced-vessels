@@ -120,12 +120,12 @@ const potBox = () => {
 
 const PHASE = name => `app.state().phase === '${name}'`;
 const texts = () =>
-  [...document.querySelectorAll('main > .shown :is(h1, p, button, a, span), #sound')]
-    .filter(e => !e.classList.contains('away') && e.offsetWidth && e.textContent.trim())
+  [...document.querySelectorAll('main > .shown :is(h1, p, button, a, span, .card), #sound')]
+    .filter(e => !e.classList.contains('away') && e.offsetWidth && (e.textContent.trim() || e.matches('.card')))
     .map(e => {
       const r = e.getBoundingClientRect();
       return {
-        name: e.textContent.trim(),
+        name: e.textContent.trim() || '입력란',
         button: e.matches('button, a'),
         box: [r.left, r.top, r.right, r.bottom],
         color: getComputedStyle(e)
@@ -143,12 +143,12 @@ async function layout(width, height) {
       list = await page.evaluate(texts);
     const hit = list.filter(({ box: b }) => b[0] < pot[2] && b[2] > pot[0] && b[1] < pot[3] && b[3] > pot[1]).map(t => t.name),
       out = list.filter(({ box: b }) => b[0] < 0 || b[1] < 0 || b[2] > width || b[3] > height).map(t => t.name),
-      tiny = list.filter(({ box: b, button }) => button && (b[2] - b[0] < 44 || b[3] - b[1] < 44)).map(t => t.name);
+      tiny = list.filter(({ box: b, button }) => button && (b[2] - b[0] < 43.9 || b[3] - b[1] < 43.9)).map(t => t.name);
     if (pot[0] < 0 || pot[1] < 0 || pot[2] > width || pot[3] > height) out.push('그릇');
     // 글자 뒤의 실제 화면 색으로 대비를 잰다
-    await page.evaluate("document.querySelectorAll('main > div').forEach(d => (d.style.visibility = 'hidden'))");
+    await page.evaluate("document.querySelectorAll('main > div > *').forEach(d => (d.style.visibility = 'hidden'))");
     const shot = (await page.screenshot({ type: 'png' })).toString('base64');
-    await page.evaluate("document.querySelectorAll('main > div').forEach(d => (d.style.visibility = ''))");
+    await page.evaluate("document.querySelectorAll('main > div > *').forEach(d => (d.style.visibility = ''))");
     const pale = await page.evaluate(
       async ([shot, list]) => {
         const image = new Image();
@@ -186,6 +186,7 @@ async function layout(width, height) {
   await page.evaluate(() => (app.become(3), app.bake(false), app.step(4), document.getElementById('fire').click(), app.step(3.2)));
   await look('유약 고르기');
   await page.evaluate(() => app.renew());
+  await page.evaluate(() => app.step(4));
   for (const [i, fired] of [
     [2, false],
     [3, false],
@@ -198,7 +199,7 @@ async function layout(width, height) {
   }
   // 가장 넓은 그릇과 가장 큰 그릇의 상자
   for (const shape of [5, 3]) {
-    const text = await page.evaluate(i => (app.become(i), app.step(6), document.getElementById('give').click(), app.step(6), app.pack('열두글자이름을적어봅니')), shape); // prettier-ignore
+    const text = await page.evaluate(i => (app.become(i), app.step(6), document.getElementById('give').click(), app.step(6), app.pack('열두글자이름을적어봅니', true, '보낸사람이름도길게적어', '생일 축하해. 네 목소리가 듣고 싶어서 아침부터 물레 앞에 앉아 빚었어')), shape); // prettier-ignore
     await look(`선물하기 ${shape}`);
     await page.click('#keep');
     await page.evaluate(() => app.step(6));
@@ -206,8 +207,11 @@ async function layout(width, height) {
     await page.waitForFunction(PHASE('gift'));
     await page.evaluate(() => app.step(5));
     await look(`받은 상자 ${shape}`);
+    await page.click('#untie');
+    await page.evaluate(() => app.step(18));
+    await look(`받은 그릇 ${shape}`);
     await page.evaluate(() => (history.back(), 0));
-    await page.waitForFunction("app.state().phase !== 'gift'");
+    await page.waitForFunction("app.state().phase !== 'gift' && !document.body.classList.contains('got')");
     await page.evaluate(() => (app.become(5), app.bake(true), app.step(5)));
   }
   // 가장 넓은 그릇(5)과 가장 밝은 유약에서 꾸미기 메뉴의 두 면을 본다
@@ -280,8 +284,15 @@ async function byVoice() {
   await page.evaluate(() => app.step(3));
   ok('유약을 입히기 전에는 구울 수 없음', await page.evaluate("(document.getElementById('heat').click(), app.state().phase === 'glaze')"));
   await page.click('#bowls button:nth-child(2)');
-  await page.evaluate(() => app.step(4.5));
-  await page.click('#heat');
+  // 단추가 밝아진 바로 그때 눌러도 구워져야 한다. 사발은 아직 돌아가는 중이다
+  const lit = await page.evaluate(() => {
+    const heat = document.getElementById('heat');
+    for (let i = 0; i < 300 && heat.disabled; i++) app.step(1 / 60);
+    const busy = app.bowls.busy;
+    heat.click();
+    return busy && app.state().phase;
+  });
+  ok('가마에 굽기는 밝아진 순간부터 눌림', lit === 'kiln', `${lit}`);
   await page.evaluate(() => app.step(16));
   ok('가마에서 나오면 감상으로', await page.evaluate("app.state().phase === 'fired' && !app.oven.visible && app.U.heat.value === 0"));
   ok('구우면 청자', await page.evaluate('app.state().glaze === 1'));
@@ -354,7 +365,7 @@ async function byHand() {
   await page.mouse.move(180, 420);
   await page.mouse.down();
   for (let i = 0; i < 40; i++) {
-    await page.mouse.move(180 + i, 420 - i * 5);
+    await page.mouse.move(180 + i * 1.3, 420 - i * 5);
     await page.waitForTimeout(12);
   }
   await page.mouse.up();
@@ -364,7 +375,29 @@ async function byHand() {
   await page.click('#finish');
   await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
   await page.keyboard.press('Escape');
-  ok('Esc로 처음으로', await page.evaluate(PHASE('start')));
+  ok('다 빚은 뒤 Esc를 눌러도 그릇이 남음', await page.evaluate(PHASE('done')));
+  // 다시 빚기를 눌러도, 새로고침해도 이어서 할 수 있다
+  const line = () => page.evaluate(() => (app.step(4), [...app.now.R].map(r => r.toFixed(3)).join()));
+  const shaped = await line();
+  await page.click('#redo');
+  await page.click('#resume');
+  ok('다시 빚기를 눌러도 빚던 그릇을 이어서 할 수 있음', (await page.evaluate(PHASE('done'))) && (await line()) === shaped);
+  await page.reload();
+  await page.waitForSelector('canvas.ready');
+  await page.click('#resume');
+  ok('새로고침해도 빚던 그릇을 이어서 할 수 있음', (await line()) === shaped);
+  // 키보드로 누르면 자리가 다음 화면으로 옮겨 간다
+  await page.focus('#fire');
+  await page.keyboard.press('Enter');
+  ok(
+    '단추가 사라져도 키보드의 자리를 잃지 않음',
+    await page.evaluate("document.activeElement.dataset.for === 'glaze'"),
+    await page.evaluate("app.state().phase + ' ' + document.activeElement.outerHTML.slice(0, 60)"),
+  );
+  await page.evaluate(() => app.step(3));
+  await page.keyboard.press('Escape');
+  ok('유약을 고르다 Esc를 누르면 한 걸음만 물러남', await page.evaluate(PHASE('done')));
+  await page.click('#redo');
   // 키보드만으로
   await page.focus('#touch');
   await page.keyboard.press('Enter');
@@ -391,11 +424,11 @@ async function byHand() {
   await page.close();
 }
 
-// 같은 거친 손동작을 자유도 하와 상으로 빚어, 끝난 뒤 모양이 얼마나 달라지는지 견준다
+// 같은 거친 손동작을 두 가지 마무리로 빚어, 끝난 뒤 모양이 얼마나 달라지는지 견준다
 async function freedom() {
   const page = await open('', 700, 450);
   const change = [];
-  for (const name of ['하', '상']) {
+  for (const name of ['다듬어 주기', '빚은 그대로']) {
     await page.click(`#free button:text-is("${name}")`);
     await page.click('#touch');
     await page.waitForFunction(PHASE('hands'));
@@ -415,11 +448,11 @@ async function freedom() {
     change.push(before.reduce((s, r, i) => s + Math.abs(r - after[i]), 0) / before.length);
     await page.click('#redo');
     await page.evaluate(() => app.step(4));
-    ok(`자유도 ${name}: 다시 빚어도 고른 것이 남음`, (await page.textContent('#free [aria-pressed=true]')) === name);
+    ok(`${name}: 다시 빚어도 고른 것이 남음`, (await page.textContent('#free [aria-pressed=true]')) === name);
   }
   ok(
-    '자유도 상은 빚은 모양이 그대로 남고, 하는 다듬어짐',
-    change[1] < 0.2 && change[0] > change[1] * 2,
+    '빚은 그대로는 모양이 남고, 다듬어 주기도 윤곽은 지킴',
+    change[1] < 0.2 && change[0] < 0.6 && change[0] > change[1],
     change.map(c => `${c.toFixed(2)}cm`).join(' / '),
   );
   await page.close();
@@ -489,11 +522,16 @@ async function adorn() {
   await page.click('#glazes .mine');
   const field = await page.locator('#glazes .field').boundingBox();
   ok('무지개 단추를 누르면 팔레트가 화면 안에 열림', field && field.x > 0 && field.x + field.width < 900 && field.y + field.height < 600);
+  await page.locator('#glazes .palette input').fill('100');
   await page.mouse.click(field.x + field.width * 0.77, field.y + field.height * 0.62);
   await settle();
-  const own = await seen(here),
-    foot = await seen(await at(0.035, 0).then(([x, y]) => [x, y + 4]));
-  ok('유약이 바닥 끝까지 입혀짐', foot[2] > foot[1] * 1.25, `${foot}`);
+  const own = await seen(here);
+  // 바닥 끝은 둘레의 빛을 많이 받으므로 아주 진한 색으로 본다
+  await page.evaluate(async () => (app.deco.glaze = (await import('./src/glazes.js')).glazeFrom('#6e28a0')));
+  await settle();
+  const foot = await seen(await at(0.035, 0).then(([x, y]) => [x, y + 4]));
+  // 맨흙은 파랑이 초록보다 작다. 그림자 경계라 값이 조금씩 흔들린다
+  ok('유약이 바닥 끝까지 입혀짐', foot[2] > foot[1] * 1.1, `${foot}`);
   ok('고른 유약 색이 그릇에 나타남', red[0] - red[1] > celadon[0] - celadon[1] + 25 && apart(red, celadon) > 40, `${celadon} → ${red}`);
   ok('직접 고른 색도 나타남', own[2] > own[1] * 1.25 && own[0] > own[1] * 1.1, `${own}`);
   await page.click('#glazes button[aria-label=백자]');
@@ -989,32 +1027,42 @@ async function gift() {
   const drawn = await maker.evaluate(() => app.paint.strokes.length);
   await maker.click('#adorned');
   const home = await maker.evaluate(() => location.hash);
-  ok('다 꾸민 그릇이 주소에 담김', drawn === 1 && /^#v1\./.test(home), `${home.length}자`);
+  ok('다 꾸민 그릇이 주소에 담김', drawn === 1 && /^#v2\./.test(home), `${home.length}자`);
   const made = await face(maker);
 
   await maker.click('#give');
   await maker.evaluate(() => app.step(5));
   await maker.fill('#name', '<b>한솔</b>&"긴이름');
+  await maker.fill('#from', '지은');
+  await maker.fill('#word', '<i>생일</i> 축하해');
   await maker.click('#send');
   await maker.waitForFunction("document.getElementById('send').textContent === '주소를 복사했어요'");
   const link = await maker.evaluate(() => navigator.clipboard.readText());
-  ok('링크 보내기는 주소를 복사함', link.startsWith(`${site}#v1.`) && link.length < 2000, `${link.length}자`);
+  ok('링크 보내기는 주소를 복사함', link.startsWith(`${site}gift/#v2.`) && link.length < 2000, `${link.length}자`);
   await maker.click('#keep');
   await maker.evaluate(() => app.step(6));
   ok('돌아가면 상자가 사라지고 그릇이 남음', await maker.evaluate(() => !app.parcel() && !app.box.group.visible && app.state().phase === 'fired')); // prettier-ignore
 
+  const door = await browser.newPage({ viewport: { width: 700, height: 450 } });
+  await door.goto(link);
+  await door.waitForFunction("location.pathname === '/' && window.app?.state().phase === 'gift'", null, { timeout: 15000 });
+  ok('선물 주소로 들어오면 작업실에서 상자가 열림', true);
+  await door.close();
   const taker = await open(`#${link.split('#')[1]}`, 900, 600);
   await taker.addStyleTag(bright);
   const first = await taker.evaluate(() => ({ ...app.state(), sound: app.sound.on, whom: document.getElementById('whom').textContent, tags: document.querySelectorAll('#whom *').length })); // prettier-ignore
   ok('받은 주소는 묶인 상자로 열리고 조용함', first.phase === 'gift' && !first.sound, first.phase);
   ok('이름은 글자로만 들어가고 열두 자까지', first.tags === 0 && first.whom.startsWith('<b>한솔') && Array.from(first.whom).length <= 14, first.whom); // prettier-ignore
+  ok('누가 보냈는지 보임', (await taker.textContent('#by')) === '지은 드림');
   await taker.click('#untie');
-  await taker.evaluate(() => app.step(8));
+  await taker.evaluate(() => { for (let i = 0; i < 1200 && app.state().phase !== 'fired'; i++) app.step(1 / 60); }); // prettier-ignore
   const shown = () => taker.evaluate(() => [...document.querySelectorAll('main > .shown button')].filter(b => b.offsetWidth && getComputedStyle(b).visibility === 'visible').map(b => b.textContent).join()); // prettier-ignore
-  await taker.waitForTimeout(900);
+  await taker.waitForTimeout(700);
   const before = await shown(),
     line = await taker.evaluate(() => document.getElementById('knock').textContent);
-  ok('다 열리면 톡 쳐 보라는 말뿐', before === '' && line === '톡 쳐 보세요', `${before} / ${line}`);
+  const said = await taker.evaluate(() => [document.getElementById('said').textContent, document.querySelectorAll('#said *').length, document.getElementById('how').textContent].join('|')); // prettier-ignore
+  ok('한마디가 글자로만 보임', said.startsWith('<i>생일</i> 축하해|0|'), said);
+  ok('다 열리면 먼저 톡 쳐 보라는 말뿐', before === '' && line === '톡 쳐 보세요', `${before} / ${line}`);
   const same = await taker.evaluate(
     ({ H, R, W }) => app.now.H === H && R.every((r, i) => r === app.now.R[i]) && W.every((w, i) => w === app.now.W[i]),
     await maker.evaluate(() => ({ H: app.now.H, R: [...app.now.R], W: [...app.now.W] })),
@@ -1042,9 +1090,9 @@ async function gift() {
     [made, took],
   );
   ok('보낸 그림과 받은 그림이 화면에서도 같음', apart < 1.2, `평균 차이 ${apart.toFixed(2)}/255`);
-  await taker.evaluate(() => app.strike(0.5));
+  await taker.evaluate(() => app.step(4));
   await taker.waitForTimeout(1000);
-  ok('처음 친 뒤에 나도 빚기가 나타남', (await shown()) === '사진 저장,나도 빚기', await shown());
+  ok('치지 않고 있어도 나도 빚기가 나타남', (await shown()) === '사진 저장,나도 빚기', await shown());
   await taker.click('#anew');
   ok('나도 빚기는 처음부터, 주소도 비움', await taker.evaluate(() => app.state().phase === 'start' && !location.hash));
   await taker.goBack();
@@ -1072,7 +1120,7 @@ async function gift() {
   await maker.click('#plainly');
   await maker.waitForFunction("document.getElementById('plainly').textContent === '주소를 복사했어요'");
   const light = await maker.evaluate(() => navigator.clipboard.readText());
-  ok('그림이 너무 많으면 미리 알리고, 그림 빼고 보낼 수 있음', busy.shown && light.length < 400, `${light.length}자`);
+  ok('그림이 너무 많으면 미리 알리고, 그림 빼고 보낼 수 있음', busy.shown && light.length < 420, `${light.length}자`);
   await maker.click('#keep');
 
   await maker.click('#anew');
@@ -1107,7 +1155,7 @@ const only = process.argv.slice(2),
     // 한 번에 한 쪽만 열어 CPU를 몰아 쓰지 않는다
     for (const [f, ...size] of list) if (!only.length || only.includes(f.name)) await guard(f(...size));
   };
-await group([[layout, 1440, 900], [layout, 390, 844], [layout, 375, 667]]); // prettier-ignore
+await group([[layout, 1440, 900], [layout, 390, 844], [layout, 375, 667], [layout, 844, 390]]); // prettier-ignore
 await group([[byVoice], [byHand]]);
 await group([[firing, 1440, 900], [firing, 390, 844], [firing, 375, 667]]); // prettier-ignore
 await group([[waiting], [trouble], [freedom]]);

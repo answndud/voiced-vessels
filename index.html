@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>목소리로 빚는 그릇</title>
-<meta name="description" content="아침 햇빛이 드는 창가, 물레 위의 그릇 하나.">
+<meta name="description" content="말을 건네면 그 목소리대로 흙이 솟아 그릇이 됩니다. 구워서 상자에 담아 선물해 보세요.">
 <meta name="theme-color" content="#cdbfa9">
 <meta property="og:type" content="website">
 <meta property="og:title" content="목소리로 빚는 그릇">
-<meta property="og:description" content="끈을 풀어 보세요.">
+<meta property="og:description" content="말을 건네면 그 목소리대로 흙이 솟아 그릇이 됩니다.">
 <meta property="og:url" content="https://voiced-vessels.pages.dev/">
-<meta property="og:image" content="https://voiced-vessels.pages.dev/preview.jpg">
+<meta property="og:image" content="https://voiced-vessels.pages.dev/cover.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="물레 위에 놓인, 쪽빛 끈으로 묶은 나무 상자">
+<meta property="og:image:alt" content="아침 햇빛이 드는 작업실, 물레 위에 놓인 청자 그릇">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 4h10c0 4 7 7 7 14 0 6-4 10-7 10H11c-3 0-7-4-7-10C4 11 11 8 11 4z' fill='%238fae9b'/%3E%3C/svg%3E">
 <script type="importmap">{ "imports": { "three": "./vendor/three.js" } }</script>
@@ -22,50 +22,56 @@
 </head>
 <body>
 <canvas id="view" tabindex="0" role="img" aria-label="아침 햇빛이 드는 창가, 물레 위의 흙. 화살표 키로 돌려 볼 수 있습니다"></canvas>
-<main data-phase="start">
-  <div data-for="start">
+<main data-phase="start" class="loading">
+  <div tabindex="-1" data-for="start">
     <h1>목소리로<br> 빚는 그릇</h1>
-    <div class="acts"><button type="button" id="speak">목소리로 빚기</button><button type="button" id="touch">손으로 빚기</button></div>
-    <div id="free" role="group" aria-label="자유도. 하는 예쁘게 다듬고, 상은 빚은 그대로 둡니다"><span>자유도</span><button type="button" aria-pressed="true">하</button><button type="button" aria-pressed="false">상</button></div>
+    <p id="lead">크게 말하면 넓어지고, 길게 말하면 높아집니다. 목소리의 굴곡이 그대로 그릇의 모양이 됩니다.</p>
+    <div class="acts"><button type="button" id="speak" class="main">목소리로 빚기</button><button type="button" id="touch">손으로 빚기</button></div>
+    <button type="button" id="resume" hidden>빚던 그릇 이어서</button>
+    <div id="free" role="group" aria-label="빚은 뒤의 마무리"><span>마무리</span><button type="button" aria-pressed="true">다듬어 주기</button><button type="button" aria-pressed="false">빚은 그대로</button></div>
     <p class="small">목소리는 이 기기 밖으로 나가지 않습니다</p>
   </div>
-  <div data-for="ask listen hands">
+  <div tabindex="-1" data-for="ask listen hands">
     <p id="hint" role="status"></p>
     <p id="why" class="small" role="status"></p>
-    <div class="acts"><button type="button" id="instead">손으로 빚기</button><button type="button" id="finish">다 빚었어요</button><a id="outside" hidden>다른 브라우저로 열기</a></div>
+    <div class="acts"><button type="button" id="instead">손으로 빚기</button><button type="button" id="finish" class="main">다 빚었어요</button><a id="outside" hidden>다른 브라우저로 열기</a></div>
   </div>
-  <div data-for="done">
-    <div class="acts"><button type="button" id="redo">다시 빚기</button><button type="button" id="fire">유약 입히기</button></div>
+  <div tabindex="-1" data-for="done">
+    <div class="acts"><button type="button" id="redo">다시 빚기</button><button type="button" id="fire" class="main">유약 입히기</button></div>
   </div>
-  <div data-for="glaze">
+  <div tabindex="-1" data-for="glaze">
     <p id="which" class="line" role="status"></p>
-    <div class="acts"><button type="button" id="redo2">다시 빚기</button><button type="button" id="heat">가마에 굽기</button></div>
+    <p id="dots" class="small">작은 점이 구운 뒤의 색입니다</p>
+    <div class="acts"><button type="button" id="redo2">다시 빚기</button><button type="button" id="heat" class="main">가마에 굽기</button></div>
   </div>
-  <div data-for="kiln">
+  <div tabindex="-1" data-for="kiln">
     <div class="acts"><button type="button" id="skip">건너뛰기</button></div>
   </div>
-  <div data-for="fired">
+  <div tabindex="-1" data-for="fired">
+    <p id="said" class="line" hidden></p>
+    <p id="how" class="small" hidden></p>
     <p id="knock" class="line">톡 치거나 위아래로 훑어 보세요</p>
-    <div class="acts" id="after"><button type="button" id="give">선물하기</button><button type="button" id="adorn">꾸미기</button><button type="button" id="photo">사진 저장</button><button type="button" id="anew">새로 빚기</button></div>
+    <div class="acts" id="after"><button type="button" id="give" class="main">선물하기</button><button type="button" id="adorn">꾸미기</button><button type="button" id="photo">사진 저장</button><button type="button" id="anew">새로 빚기</button></div>
   </div>
-  <div data-for="send">
+  <div tabindex="-1" data-for="send">
     <p class="line">누구에게 보낼까요</p>
-    <input id="name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="받는 사람 이름" aria-label="받는 사람 이름. 비워 두어도 됩니다">
+    <div class="card"><input id="name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" placeholder="받는 사람" aria-label="받는 사람 이름. 비워 두어도 됩니다"><input id="from" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="next" placeholder="보내는 사람" aria-label="보내는 사람 이름. 비워 두어도 됩니다"><input id="word" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="전하고 싶은 한마디" aria-label="전하고 싶은 한마디. 마흔 자까지, 비워 두어도 됩니다"></div>
     <p id="note" class="small" role="status"></p>
     <input id="copy" type="text" readonly hidden aria-label="선물 주소">
-    <div class="acts"><button type="button" id="send">링크 보내기</button><button type="button" id="plainly" hidden>그림 빼고 보내기</button><button type="button" id="keep">돌아가기</button></div>
+    <div class="acts"><button type="button" id="send" class="main">링크 보내기</button><button type="button" id="plainly" hidden>그림 빼고 보내기</button><button type="button" id="keep">돌아가기</button></div>
   </div>
-  <div data-for="gift">
-    <p id="whom" class="line"></p>
-    <div class="acts"><button type="button" id="untie">끈 풀기</button></div>
+  <div tabindex="-1" data-for="gift">
+    <p id="whom" class="line">상자를 가져오고 있어요</p>
+    <p id="by" class="small"></p>
+    <div class="acts"><button type="button" id="untie" class="main">끈 풀기</button></div>
   </div>
-  <div data-for="open"></div>
-  <div data-for="broken">
+  <div tabindex="-1" data-for="open"></div>
+  <div tabindex="-1" data-for="broken">
     <p class="line">그릇이 오는 길에 깨졌습니다</p>
     <p class="small">주소가 잘렸을 수 있습니다. 보낸 분께 다시 받아 주세요</p>
-    <div class="acts"><button type="button" id="afresh">새로 빚기</button></div>
+    <div class="acts"><button type="button" id="afresh" class="main">새로 빚기</button></div>
   </div>
-  <div data-for="deco">
+  <div tabindex="-1" data-for="deco">
     <div class="tabs" role="group" aria-label="꾸미기"><button type="button" aria-pressed="true">색</button><button type="button" aria-pressed="false">그림</button></div>
     <div class="desk">
       <div id="glazes">
@@ -77,9 +83,13 @@
         <p class="small">그릇 위를 끌면 그려지고, 바깥을 끌면 돌아갑니다</p></div>
       </div>
     </div>
-    <div class="acts"><button type="button" id="adorned">다 됐어요</button></div>
+    <div class="acts"><button type="button" id="adorned" class="main">다 됐어요</button></div>
   </div>
 </main>
+<script>
+// 그림을 기다리는 동안 제목이나 도착한 상자의 말을 먼저 보여 준다
+if (!(history.state && history.state.mine)) document.querySelector('[data-for=' + (/^#v\d/.test(location.hash) ? 'gift' : 'start') + ']').className = 'shown';
+</script>
 <div id="bowls" role="group" aria-label="유약 고르기" inert></div>
 <button type="button" id="sound" aria-pressed="false">소리 켜기</button>
 <div id="sorry" role="alert" hidden><p></p><button type="button">다시 열기</button></div>

@@ -6,6 +6,39 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x)),
   mix = (a, b, t) => a + (b - a) * t,
   rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
 
+// 붓은 살며시 닿아 눌렸다가 가늘게 빠지고, 가는 동안 굵기가 조금씩 숨 쉰다.
+// 선의 길이만으로 정하므로 주소에서 되살려도 같은 붓질이 된다. 선분마다 양 끝의 굵기를 [5], [6]에 적는다
+function press(stroke, long, ended) {
+  const { size, parts, soft } = stroke;
+  let line = [];
+  const close = last => {
+    const total = line.reduce((a, p) => a + p.far, 0),
+      whole = total < size * 1.5; // 점처럼 짧은 것은 그대로 찍는다
+    let at = 0;
+    const wide = s => {
+      if (!soft || stroke.erase || whole) return size;
+      const head = Math.min(1, s / Math.min(size * 4, total * 0.3)),
+        tail = last && !ended ? 1 : Math.min(1, (total - s) / Math.min(size * 9, total * 0.45)),
+        breath = 1 + 0.13 * Math.sin(s * 1.7 + size * 9) + 0.07 * Math.sin(s * 4.3 + 1);
+      return size * breath * (0.45 + 0.55 * Math.sqrt(head)) * (0.16 + 0.84 * Math.sqrt(Math.max(0, tail)));
+    };
+    for (const { part, far } of line) {
+      part[5] = wide(at);
+      part[6] = wide((at += far));
+    }
+    line = [];
+  };
+  let was = null;
+  for (const part of parts) {
+    const [u0, v0, u1, v1, around] = part;
+    const apart = was && (Math.abs(u0 - was[2] - Math.round(u0 - was[2])) > 1e-6 || Math.abs(v0 - was[3]) > 1e-6);
+    if (apart) close(false);
+    line.push({ part, far: Math.hypot((u1 - u0) * around, (v1 - v0) * long) });
+    was = part;
+  }
+  close(true);
+}
+
 export function createPaint(U, renderer) {
   const paper = new THREE.WebGLRenderTarget(2048, 1024, {
     depthBuffer: false,
@@ -20,7 +53,7 @@ export function createPaint(U, renderer) {
   g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
   g.setIndex([0, 1, 2, 0, 2, 3]);
   const line = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4),
-    size = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3);
+    size = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4);
   g.setAttribute('line', line);
   g.setAttribute('size', size);
   // 선분마다 둥근 끝을 가진 띠. 길이는 cm로 재므로 그릇 어디에서나 붓의 굵기가 같다
@@ -32,8 +65,8 @@ export function createPaint(U, renderer) {
     side: THREE.DoubleSide,
     blending: THREE.CustomBlending,
     uniforms: { ink: { value: new THREE.Color() } },
-    vertexShader: `in vec4 line; in vec3 size; out vec2 vP; flat out float vL,vR; void main(){ vec2 a=line.xy*size.xy, b=line.zw*size.xy, d=b-a; float l=length(d); d=l>1e-5?d/l:vec2(1.,0.); float r=size.z+.05; vP=vec2(mix(-r,l+r,position.x),position.y*r); vL=l; vR=size.z; vec2 p=(a+d*vP.x+vec2(-d.y,d.x)*vP.y)/size.xy; gl_Position=vec4(p*2.-1.,0.,1.); }`,
-    fragmentShader: `precision highp float; in vec2 vP; flat in float vL,vR; uniform vec3 ink; out vec4 o; void main(){ float d=length(vP-vec2(clamp(vP.x,0.,vL),0.)); float a=smoothstep(vR+.03,vR-.05,d); o=vec4(ink*a,a); }`,
+    vertexShader: `in vec4 line,size; out vec2 vP; flat out float vL; flat out vec2 vR; void main(){ vec2 a=line.xy*size.xy, b=line.zw*size.xy, d=b-a; float l=length(d); d=l>1e-5?d/l:vec2(1.,0.); float r=max(size.z,size.w)+.05; vP=vec2(mix(-r,l+r,position.x),position.y*r); vL=l; vR=size.zw; vec2 p=(a+d*vP.x+vec2(-d.y,d.x)*vP.y)/size.xy; gl_Position=vec4(p*2.-1.,0.,1.); }`,
+    fragmentShader: `precision highp float; in vec2 vP; flat in float vL; flat in vec2 vR; uniform vec3 ink; out vec4 o; void main(){ float x=clamp(vP.x,0.,vL), r=mix(vR.x,vR.y,vL>1e-5?x/vL:0.), d=length(vP-vec2(x,0.)); float a=smoothstep(r+.03,r-min(.05,r*.7),d); o=vec4(ink*a,a); }`,
   });
   const mesh = new THREE.Mesh(g, material),
     scene = new THREE.Scene().add(mesh),
@@ -57,7 +90,7 @@ export function createPaint(U, renderer) {
       renderer.setRenderTarget(null);
       n = 0;
     };
-    for (const [u0, v0, u1, v1, around] of parts) {
+    for (const [u0, v0, u1, v1, around, thick = stroke.size, thin = stroke.size] of parts) {
       const wide = (stroke.size + 0.1) / around,
         base = Math.floor(u0);
       // 이음매를 넘는 선은 반대쪽에도 그린다
@@ -66,7 +99,7 @@ export function createPaint(U, renderer) {
           b = u1 - base + o;
         if (Math.max(a, b) + wide < 0 || Math.min(a, b) - wide > 1) continue;
         line.setXYZW(n, a, v0, b, v1);
-        size.setXYZ(n, around, U.uLen.value, stroke.size);
+        size.setXYZW(n, around, U.uLen.value, thick, thin);
         if (++n === MOST) flush();
       }
     }
@@ -99,7 +132,7 @@ export function createPaint(U, renderer) {
   return {
     strokes,
     begin(hex, size, erase) {
-      now = { hex, ink: rgb(hex), size, erase, parts: [], last: null };
+      now = { hex, ink: rgb(hex), size, erase, soft: true, parts: [], last: null };
     },
     // spot: 표면의 자리 { u, v, r, at: [x, y, z] }, 그릇을 벗어나면 null
     move(spot) {
@@ -123,7 +156,10 @@ export function createPaint(U, renderer) {
       return !now && !wet.length;
     },
     flush() {
-      if (now && wet.length) put(now, wet);
+      if (now && wet.length) {
+        press(now, U.uLen.value, false);
+        put(now, wet);
+      }
       wet = [];
     },
     end(cancel) {
@@ -131,8 +167,13 @@ export function createPaint(U, renderer) {
       this.flush();
       const done = now;
       now = null;
-      if (done.parts.length) strokes.push(done);
-      if (cancel) this.undo();
+      if (!done.parts.length) return;
+      strokes.push(done);
+      if (cancel) return this.undo();
+      if (done.erase) return;
+      // 붓이 빠지는 끝은 다 그은 뒤에야 알 수 있어 한 번 다시 그린다
+      press(done, U.uLen.value, true);
+      redraw();
     },
     undo() {
       if (!strokes.pop()) return;
@@ -147,7 +188,7 @@ export function createPaint(U, renderer) {
         while (i < c.s.length - 1 && c.s[i] < at) i++;
         return Math.max(0.6, mix(c.r[i - 1], c.r[i], clamp((at - c.s[i - 1]) / (c.s[i] - c.s[i - 1] || 1), 0, 1))) * Math.PI * 2;
       };
-      for (const { hex, size, erase, lines } of list) {
+      for (const { hex, size, erase, soft, lines } of list) {
         const parts = [];
         for (const line of lines)
           line.forEach(([u, v], i) => {
@@ -161,7 +202,9 @@ export function createPaint(U, renderer) {
               parts.push([u0 - whole, v0, u1 - whole, v1, around((v0 + v1) / 2)]);
             }
           });
-        strokes.push({ hex, ink: rgb(hex), size, erase, parts });
+        const stroke = { hex, ink: rgb(hex), size, erase, soft, parts };
+        press(stroke, U.uLen.value, true);
+        strokes.push(stroke);
       }
       redraw();
     },

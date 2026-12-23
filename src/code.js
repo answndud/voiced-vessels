@@ -1,10 +1,12 @@
 // 그릇 ↔ 주소. 화면과 브라우저 기능을 쓰지 않는 순수 계산이다.
-// 이미 보낸 선물이 달라지지 않도록, 공개한 뒤에는 v1의 자리 수와 표를 바꾸지 않는다. 바꿀 일이 생기면 v2를 따로 만든다.
+// 이미 보낸 선물이 달라지지 않도록, 공개한 뒤에는 v1과 v2의 자리 수와 표를 바꾸지 않는다. 바꿀 일이 생기면 v3을 따로 만든다.
+// v2 = v1 + 다듬은 그릇인지, 목소리로 빚었는지, 보낸 사람, 한마디. 그림은 붓처럼 굵기가 달라진다. 담을 것이 없으면 v1로 적는다
 import { CELLS, GROOVE } from './shape.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 export const NAME = 12; // 이름의 최대 글자 수
+export const WORD = 40; // 한마디의 최대 글자 수
 export const INKS = ['#1d1a1c', '#23408e', '#a02c24', '#3f6b3a', '#d6a23a', '#f2efe6']; // 먹, 청화, 진사, 녹, 노랑, 흰색
 export const TIPS = [0.09, 0.24, 0.6]; // 붓의 굵기(반지름 cm)
 const OWN = 7; // 표에 없는 것
@@ -69,13 +71,13 @@ const toText = bits => {
 
 /* ---------- 이름 ---------- */
 // 눈에 보이지 않는 글자(제어 문자, 방향을 뒤집는 글자)는 버린다. 화면에는 언제나 글자로만 넣는다
-export function cleanName(text) {
+export function cleanName(text, most = NAME) {
   const plain = String(text ?? '')
     .normalize('NFC')
     .replace(/\s+/g, ' ')
     .replace(/(?!\u200d)[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/gu, '') // 이모지를 잇는 글자(200d)만 남긴다
     .trim();
-  return /[^\s\u200d]/.test(plain) ? Array.from(plain).slice(0, NAME).join('').trim() : '';
+  return /[^\s\u200d]/.test(plain) ? Array.from(plain).slice(0, most).join('').trim() : '';
 }
 
 /* ---------- 그림 ---------- */
@@ -249,41 +251,73 @@ function takeVoice(r) {
 export function settleVoice(voice) {
   const w = writer();
   putVoice(w, voice);
-  return takeVoice(reader(w.bits));
+  const kept = takeVoice(reader(w.bits));
+  if (voice.gentle) kept.gentle = true;
+  return kept;
 }
 
-// gift: { voice, glaze: 유약 번호 0~4 또는 '#rrggbb', name, strokes: [{ hex, size, erase, parts }], size: { around, long } 그림을 편 종이의 cm, loose: 그림을 얼마나 성기게 담을지 }
-export function encode({ voice, glaze, name = '', strokes = [], size = { around: 36, long: 50 }, loose = 1 }) {
+// gift: { voice, glaze: 유약 번호 0~4 또는 '#rrggbb', name, from: 보낸 사람, word: 한마디, spoken: 목소리로 빚었는지, strokes: [{ hex, size, erase, parts, soft: 붓 느낌인지 }], size: { around, long } 그림을 편 종이의 cm, loose: 그림을 얼마나 성기게 담을지 }
+export function encode({
+  voice,
+  glaze,
+  name = '',
+  from = '',
+  word = '',
+  spoken = false,
+  strokes = [],
+  size = { around: 36, long: 50 },
+  loose = 1,
+}) {
   const w = writer(),
-    letters = new TextEncoder().encode(cleanName(name));
+    [to, by, said] = [cleanName(name), cleanName(from), cleanName(word, WORD)],
+    second = !!(voice.gentle || spoken || by || said || strokes.some(s => s.soft));
+  const write = (text, size) => {
+    const letters = new TextEncoder().encode(text);
+    w.put(letters.length, size);
+    for (const b of letters) w.put(b, 8);
+  };
   putVoice(w, voice);
+  if (second) {
+    w.put(voice.gentle ? 1 : 0, 1);
+    w.put(spoken ? 1 : 0, 1);
+  }
   w.put(typeof glaze === 'string' ? OWN : glaze, 3);
   if (typeof glaze === 'string') w.put(parseInt(glaze.slice(1), 16), 24);
-  w.put(letters.length, 6);
-  for (const b of letters) w.put(b, 8);
+  write(to, 6);
+  if (second) {
+    write(by, 6);
+    write(said, 8);
+  }
   w.put(strokes.length ? 1 : 0, 1);
   if (strokes.length) putPaint(w, strokes, size, loose);
   while (w.bits.length % 6) w.bits.push(0);
   w.put(check(w.bits), 24);
-  return `v1.${toText(w.bits)}`;
+  return `${second ? 'v2' : 'v1'}.${toText(w.bits)}`;
 }
 // 잘리거나 고쳐진 주소는 null
 export function decode(text) {
   try {
-    if (!/^v1\.[A-Za-z0-9_-]{40,60000}$/.test(text)) return null;
+    if (!/^v[12]\.[A-Za-z0-9_-]{40,60000}$/.test(text)) return null;
     const bits = [];
     for (const letter of text.slice(3)) for (let v = DIGITS.indexOf(letter), i = 5; i >= 0; i--) bits.push((v >> i) & 1);
     const sum = bits.splice(-24).reduce((a, b) => a * 2 + b, 0);
     if (check(bits) !== sum) return null;
     const r = reader(bits),
-      voice = takeVoice(r),
+      second = text[1] === '2',
+      read = size => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from({ length: r.take(size) }, () => r.take(8))),
+      voice = takeVoice(r);
+    if (second && r.take(1)) voice.gentle = true;
+    const spoken = second && r.take(1) === 1,
       kind = r.take(3);
     if (kind > 4 && kind !== OWN) return null;
     const glaze = kind === OWN ? `#${r.take(24).toString(16).padStart(6, '0')}` : kind,
-      name = cleanName(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from({ length: r.take(6) }, () => r.take(8)))),
+      name = cleanName(read(6)),
+      from = second ? cleanName(read(6)) : '',
+      word = second ? cleanName(read(8), WORD) : '',
       strokes = r.take(1) ? takePaint(r) : [];
+    if (second) for (const s of strokes) s.soft = true;
     if (r.left > 5) return null;
-    return { voice, glaze, name, strokes };
+    return { voice, glaze, name, from, word, spoken, strokes };
   } catch {
     return null;
   }

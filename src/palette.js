@@ -1,10 +1,12 @@
 // 화면 안의 팔레트. 브라우저의 색 창은 뜨지 않는 곳이 있어 쓰지 않는다.
 // 넓은 판: 가로는 색, 세로는 밝기. 아래 막대: 진하기
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+// 흙과 유약에서 나올 법한 색만 고르게 한다. 형광색은 이 방의 빛과 어울리지 않는다
+const CALM = 0.52;
 const W = 66,
   H = 18;
 function hsl(h, s, l) {
-  const a = s * Math.min(l, 1 - l);
+  const a = s * CALM * Math.min(l, 1 - l);
   return [0, 8, 4].map(n => {
     const k = (n + h * 12) % 12;
     return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
@@ -28,7 +30,7 @@ export function createPalette(pick) {
   box.append(field, depth);
   const c = view.getContext('2d'),
     at = { x: 0.76, y: 0.5 };
-  const light = y => 0.95 - 0.9 * y;
+  const light = y => 0.9 - 0.8 * y;
   const color = () => hsl(at.x, depth.value / 100, light(at.y));
   function paint() {
     const d = c.createImageData(W, H);

@@ -269,7 +269,8 @@ export function voiceOf({ frames, pauses = [], laid = [], free = false }) {
     groove: smooth(cells(loud, false, GROOVE).map(v => v ?? 0), 0.7), // prettier-ignore
     marks: pauses.map(p => riseAt(p / count)).filter(h => h > 0.06 && h < 0.94),
   };
-  if (free) out = keepWidths(out, cellsOf(laid, 0));
+  if (laid.length) out = keepWidths(out, cellsOf(laid, 0));
+  if (laid.length && !free) out.gentle = true;
   out.seed = seedOf(out);
   return out;
 }

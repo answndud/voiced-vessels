@@ -78,7 +78,8 @@ export function createHands(free = false) {
         groove: cellsOf(laid, 3, GROOVE),
         marks: [],
       };
-      if (free) out = keepWidths(out, widths);
+      out = keepWidths(out, widths);
+      if (!free) out.gentle = true;
       out.seed = seedOf(out);
       return out;
     },

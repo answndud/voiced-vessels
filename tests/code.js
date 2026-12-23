@@ -150,6 +150,26 @@ const voices = [
   );
   ok('성기게 담으면 더 짧아짐', encode({ voice: SAMPLES[2], glaze: 0, strokes, size, loose: 3 }).length < text.length);
 }
+// v2: 보낸 사람, 한마디, 빚은 방법이 담긴다
+{
+  const soft = [{ hex: INKS[1], size: TIPS[1], erase: false, soft: true, parts: [[0.1, 0.4, 0.2, 0.5, 40]] }];
+  let off = 0;
+  for (const voice of voices.filter(v => v.free)) {
+    const mine = settleVoice({ ...voice, gentle: true }),
+      text = encode({ voice: mine, glaze: 3, name: '지은', from: '한솔', word: '생일 축하해', spoken: true, strokes: soft }),
+      got = decode(text);
+    if (!text.startsWith('v2.') || !same(vessel(got.voice), vessel(mine))) off++;
+    if (got.name !== '지은' || got.from !== '한솔' || got.word !== '생일 축하해' || !got.spoken || !got.strokes[0].soft) off++;
+  }
+  ok('v2에 보낸 사람, 한마디, 빚은 방법이 담기고 그릇이 똑같음', !off);
+  const full = encode({ voice: SAMPLES[0], glaze: 0, name: '👩‍👩‍👧'.repeat(9), from: '한'.repeat(30), word: '😀'.repeat(60) }),
+    got = decode(full);
+  ok('긴 글은 잘라 담음', got && Array.from(got.word).length === 40 && Array.from(got.from).length === 12, `${full.length}자`);
+  ok('담을 것이 없으면 v1 그대로', encode({ voice: SAMPLES[0], glaze: 0, name: '지은' }).startsWith('v1.'));
+  let caught = 0;
+  for (let i = 0; i < full.length; i++) if (decode(full.slice(0, i)) === null) caught++;
+  ok('잘린 v2 주소를 알아챔', caught === full.length && decode(full.replace('v2.', 'v1.')) === null);
+}
 // 이미 보낸 선물은 앞으로도 같은 그릇으로 열려야 한다. 이 값이 달라지면 v1을 고치지 말고 v2를 만든다
 {
   const FIXED = [

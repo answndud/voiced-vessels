@@ -119,7 +119,7 @@ export const secondsFor = t => 3 + 9 * clamp((tallAt(t) - 9) / 17, 0, 1) ** (1 /
 
 // voice: { seconds, pitch[](반음, 절대값이어도 된다. 소리가 없으면 null), loud[] 0~1, breath[] 0~1, wobble[] 0~1, marks[] 숨 쉰 높이 0~1(없어도 된다), seed, free 자유도 '상'인지 }
 export function vessel(voice) {
-  const shape = voice.free ? rawVessel(voice) : fairVessel(voice);
+  const shape = voice.gentle ? gentleVessel(voice) : voice.free ? rawVessel(voice) : fairVessel(voice);
   shape.G = grooveOf(voice);
   // 치면 나는 가락(반음). 속삭임처럼 음높이가 거의 없으면 크고 작음이 가락이 된다
   const known = voice.pitch.filter(p => Number.isFinite(p)).length;
@@ -363,6 +363,24 @@ function rawVessel(voice) {
   const s = body(t, tall, Math.max(0, tall - 26 * riseAt(t / LONGEST)) / tall, read, true);
   for (let i = 0; i < ROWS; i++) s.T[i] = 0.62 - 0.1 * ease(i / (ROWS - 1));
   return { H: s.H, R: s.R, T: s.T, W: s.W, B: s.B, lean: s.lean, seed: voice.seed | 0, free: true };
+}
+// 다듬어 준 그릇. 빚은 윤곽은 지키고 결만 고르게 펴며, 바닥을 살짝 오므려 굽을 세운다
+function gentleVessel(voice) {
+  const s = rawVessel(voice),
+    rows = cm => (cm / s.H) * ROWS;
+  let R = blur(s.R, clamp(rows(0.9), 3, 9));
+  const base = clamp(R[Math.round(ROWS * 0.2)] * 0.74, 2.5, 5.2),
+    rise = clamp(rows(3.4) / ROWS, 0.12, 0.3);
+  for (let i = 0; i < ROWS; i++) {
+    const up = clamp(i / (ROWS - 1) / rise, 0, 1);
+    R[i] = mix(Math.min(base, R[i]), R[i], Math.sqrt(1 - (1 - up) ** 2.1));
+  }
+  lay(R, (LIMIT.slope * 0.95 * (s.H - FOOT)) / (ROWS - 1));
+  R = blur(R, 2);
+  for (const m of voice.marks || []) for (let i = 0; i < ROWS; i++) R[i] -= 0.055 * Math.exp(-(((i - m * (ROWS - 1)) / 1.1) ** 2));
+  const rnd = random(voice.seed | 0),
+    lean = [0.0025 + 0.0035 * rnd(), rnd() * 6.283, 0.001 + 0.0018 * rnd(), rnd() * 6.283];
+  return { ...s, R, lean, free: false };
 }
 // 안바닥의 높이
 export const floorOf = s => s.floor ?? FOOT * 0.55 + s.T[0] * 1.2;
