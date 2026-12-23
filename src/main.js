@@ -108,7 +108,7 @@ let hand = 9, // 손길이 지나간 높이. 1을 넘으면 끝
   fired = false,
   glaze = 0, // 구워진 정도
   trim = 0,
-  dry = 0, // 흙이 마른 정도. 유약은 마른 흙에 입힌다
+  dry = 0, // 흙이 마른 정도
   settled = false,
   breathing = 0,
   pulse = 0;
@@ -192,9 +192,11 @@ function settle(dt) {
   const to = fired && hand > 1.75 ? 1 : 0;
   if (to > glaze) glaze = Math.min(to, glaze + dt / (kiln ? 1.1 : 2.6));
   else glaze = Math.max(to, glaze - dt / (moving ? 0.55 : 1.9));
-  const parched = fired || phase === 'glaze' || phase === 'kiln' ? 1 : 0;
-  dry = parched > dry ? Math.min(1, dry + dt / 1.7) : Math.max(parched, dry - dt / 0.6);
-  trim += ((dry > 0.2 ? 1 : 0) - trim) * (1 - Math.exp(-dt * 2.2));
+  // 빚은 모습은 유약을 입힐 때까지 그대로 둔다. 마르고 굽이 깎이는 것은 가마가 다 덮은 뒤의 일이다
+  const parched = fired || kiln?.t > T.down ? 1 : 0,
+    pace = kiln?.quick ? 7 : 1;
+  dry = parched > dry ? Math.min(1, dry + (dt * pace) / 1.7) : Math.max(parched, dry - dt / 0.6);
+  trim += ((dry > 0.2 ? 1 : 0) - trim) * (1 - Math.exp(-dt * pace * 2.2));
   const resting = !moving && motion < 0.02 && glaze === to && dry === parched && Math.abs(trim - parched) < 0.004;
   if (resting && settled) return false;
   settled = resting;
@@ -685,7 +687,7 @@ function lay() {
 // 화면에서 사발이 차지하는 너비
 const nameSize = at => (innerHeight / (2 * Math.tan((camera.fov / 2) * DEG)) / camera.position.distanceTo(at)) * 9.2;
 function dip(i) {
-  if (phase !== 'glaze' || bowls.busy || bowls.here < 0.9 || dry < 0.6) return;
+  if (phase !== 'glaze' || bowls.busy || bowls.here < 0.9) return;
   const c = U.coat.value;
   if (c.y > 0) {
     U.rawA.value.copy(U.rawB.value);

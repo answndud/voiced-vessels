@@ -129,7 +129,7 @@ export function createVessel(U, small) {
         // 굽기 전의 유약: 위에서 흘러내려 마르면 분필처럼 뿌옇다
         if(coat.x+coat.y>.001){ float run=fine(vec2(u*7.,.31+seed)).r*.6+fine(vec2(u*19.,.77)).g*.4; float edge=coat.y*1.62-(inside>.5?.25:0.)-(1.-h)-run*.42; float nowK=smoothstep(0.,.018,edge), bead=nowK*smoothstep(.07,.0,edge); float ky=max(coat.x,nowK); if(ky>.001){
           float st_=max(brushAB.x*(1.-nowK),brushAB.y*nowK), b_=st_>.01?mix(1.,brushed(st),st_):1.; vec3 raw=mix(rawA,rawB,nowK); float chalk=fine(vec2(u*5.,s*.12)).r, dust=fine(vec2(u*24.,s*.8)).b; raw*=.86+.17*chalk+.10*dust; raw*=1.-.10*cut.z; vec3 w_=raw*.76; raw=mix(raw,w_,coat.z*nowK);
-          raw=mix(raw,clay*1.05,.62*smoothstep(.965,1.,h)*smoothstep(.35,.7,chalk)*(1.-inside)); clay=mix(clay,raw,ky*mix(.08,1.,b_)); film_=max(film_,max(coat.z*nowK*.8*b_,bead)); } }
+          raw=mix(raw,clay*1.05,.62*smoothstep(.965,1.,h)*smoothstep(.35,.7,chalk)*(1.-inside)); clay=mix(clay,raw,ky*mix(.08,1.,b_)); wetK*=1.-ky*mix(.08,1.,b_); film_=max(film_,max(coat.z*nowK*.8*b_,bead)); } }
         }
         vec3 glaze=vec3(.3); if(glazeK>.005){
         // 유약 두께: 테두리와 튀어나온 곳은 얇고, 오목한 곳과 아래쪽은 고인다

@@ -1086,6 +1086,19 @@ async function gift() {
   await taker.close();
 }
 
+// 빚은 흙의 색과 모양은 유약을 고르는 동안 그대로여야 한다
+async function kept() {
+  const page = await open('&shape=2', 900, 600);
+  const look = () => ({ wet: app.U.wet.value, line: [...app.pot.mesh.contour.r].map(r => r.toFixed(3)).join() });
+  await page.evaluate(() => app.step(6));
+  const before = await page.evaluate(look);
+  await page.click('#fire');
+  await page.evaluate(() => app.step(8));
+  const after = await page.evaluate(look);
+  ok('유약 단계로 넘어가도 흙의 색과 모양이 그대로', before.wet === 1 && after.wet === 1 && before.line === after.line, `젖은 정도 ${before.wet} → ${after.wet}`); // prettier-ignore
+  await page.close();
+}
+
 // 이름을 적으면 그것만: node tests/page.js firing layout
 const only = process.argv.slice(2),
   group = async list => {
@@ -1096,7 +1109,7 @@ await group([[layout, 1440, 900], [layout, 390, 844], [layout, 375, 667]]); // p
 await group([[byVoice], [byHand]]);
 await group([[firing, 1440, 900], [firing, 390, 844], [firing, 375, 667]]); // prettier-ignore
 await group([[waiting], [trouble], [freedom]]);
-await group([[places]]);
+await group([[places], [kept]]);
 await group([[adorn], [brush], [gift]]);
 await group([[delay]]); // 시간을 재는 것은 혼자
 await browser.close();
