@@ -43,7 +43,8 @@ export function createVessel(U, small) {
       base: { value: new THREE.Vector3(1, 1, 1) },
       warm: { value: 1 },
       special: { value: new THREE.Vector4(0, 0, 0, 1) },
-      seed: { value: 0 }, // 진사의 얼룩 자리
+      seed: { value: 0 }, // 그릇마다 다른 얼룩과 금의 자리
+      net: { value: 3 }, // 금이 이루는 그물의 촘촘함. 둘레에서 이어지도록 정수로 둔다
       tGroove: { value: tGroove },
       uWall: { value: new THREE.Vector2(0, 1) }, // 바깥벽이 시작하는 자리와 길이(cm)
       rawA: { value: new THREE.Vector3(0.6, 0.6, 0.55) }, // 먼저 입힌 유약과 지금 붓는 유약
@@ -64,7 +65,7 @@ export function createVessel(U, small) {
         vN=normalize(vec3(d.x*n.x-d.y*nt,n.y,d.y*n.x+d.x*nt)); vP=vec3(d.x*r,y,d.y*r); vTh=A; vA=b; vB=vec4(c.xyz,float(i)>${(INNER + 0.5).toFixed(1)}?1.:0.);
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fragmentShader: `precision highp float; centroid in vec3 vP,vN; centroid in vec4 vA,vB; centroid in float vTh; uniform float uLen; layout(location=0) out vec4 outColor;
-      uniform samplerCube tEnv; uniform sampler2D tIrr,tPaint; uniform sampler2D tGroove; uniform vec3 absorb,base,rawA,rawB; uniform vec2 uWall,brushAB; uniform vec4 special,coat,touch; uniform float warm,seed;
+      uniform samplerCube tEnv; uniform sampler2D tIrr,tPaint; uniform sampler2D tGroove; uniform vec3 absorb,base,rawA,rawB; uniform vec2 uWall,brushAB; uniform vec4 special,coat,touch; uniform float warm,seed,net;
       ${LIGHT}
       const float PI=3.14159265;
       vec4 irradiance(vec3 n){ return texture(tIrr,vec2(atan(n.z,n.x)/(2.*PI)+.5,acos(clamp(n.y,-1.,1.))/PI)); }
@@ -147,8 +148,9 @@ export function createVessel(U, small) {
         // 산소가 덜 빠진 자리는 살짝 누렇다
         glaze=mix(glaze,glaze*vec3(1.18,1.04,.84),.30*warm*smoothstep(.50,.72,big.g+.25*mid.r-.1));
         // 빙렬: 유약 속의 가는 금. 멀어지면 사라진다
-        vec2 cq=vec2(u*3.,s*.082); if(inside>.5)cq=vec2(cos(vTh),sin(vTh))*max(0.,uLen-s)*.078; // 안쪽은 바닥 한가운데에서 펼친 자리로
-        float ck=textureLod(tNoise,cq+(mid.rg-.5)*.012,0.).a; float cw=max(.015,px*.95); float crack=smoothstep(cw,cw*.15,ck)*min(1.,.022/cw)*smoothstep(.10,.03,px)*smoothstep(.5,1.1,d)*smoothstep(.34,.60,mid.r*.6+big.g*.4)*special.w;
+        vec2 cq=vec2(u*net,s*.0273*net); if(inside>.5)cq=vec2(cos(vTh),sin(vTh))*max(0.,uLen-s)*.026*net; cq+=fract(seed*vec2(1.37,2.11)+net*.31); // 안쪽은 바닥 한가운데에서 펼친 자리로
+        float ck=textureLod(tNoise,cq+(mid.rg-.5)*.012,0.).a; float cw=max(.015,px*.317*net); vec4 where_=fine(vec2(u*2.,s*.034+seed*.77+net*.17)); float much=.5+.5*sin(seed*7.3+net); // 금이 모인 자리와 넓이도 그릇마다 다르다
+        float crack=smoothstep(cw,cw*.15,ck)*min(1.,.022/cw)*smoothstep(.10,.03,px)*smoothstep(.5,1.1,d)*smoothstep(.42,.60,where_.r*.65+where_.g*.35+.14*much)*special.w;
         glaze*=1.-.42*crack*(.5+.8*big.r); float iron=(speck(vec2(u*40.,s*.8))+.7*speck(vec2(u*96.+.5,s*1.9+7.)))*mix(1.,smoothstep(2.,4.,r),inside); glaze*=1.-.62*saturate1(iron)*vec3(.5,.8,1.)*(1.-.9*special.z)*(1.-.6*special.y)*mix(.35,1.,special.w);
         // 손끝이 닿은 홈이 은은하게 밝아진다
         if(touch.w>.01) glaze*=1.+touch.w*.5*cut.z*exp(-pow((h-touch.y)*16.,2.)); }
@@ -167,7 +169,7 @@ export function createVessel(U, small) {
         float F0=mix(mix(.03,.034,wetK),.046,glazeK), F=F0+(1.-F0)*pow(1.-nv,5.)*(1.-rough*.9); float lod=rough*6.6+wetK*1.3+log2(1.+px*1.5);
         lod=clamp(max(lod,log2(max(length(fwidth(Rr)),1e-5)*${small ? '163.' : '326.'})-.4),0.,6.5); // 급하게 휜 벽에서 비친 창문이 부서지지 않게, 한 점에 담기는 넓이만큼 흐린 것을 읽는다
         // 유약의 비침은 은은하게, 아래쪽에 비친 작업대는 더 흐리게
-        lod=mix(lod,max(lod,mix(3.1,4.9,smoothstep(.3,-.1,Rr.y))),glazeK*(1.-inside));
+        lod=mix(lod,max(lod,mix(${small ? '4.0,4.6' : '5.0,5.4'},smoothstep(.3,-.1,Rr.y))),glazeK*(1.-inside));
         vec3 env=glazeK>.5?sheen(vP,Rr,lod):mirror(vP,Rr,lod); if(under<.99) env=mix(ember(heat)*(.35+1.1*saturate1(textureLod(tNoise,vec2(atan(Rr.z,Rr.x)*.16,Rr.y*.3-time*.16),2.).r)),env,under); float clear=potClear(vP+n0*.05,Rr,.05+rough*.9,.25,inside>.5,inside>.5?9:6);
         if(Rr.y<0.){ float t=-vP.y/Rr.y; vec2 q=vP.xz+Rr.xz*t; float near=smoothstep(uRmax*1.9,uRmax*.7,length(q)); env*=1.-.55*near; } // 그릇이 물레에 드리운 그늘도 비친다
         env=mix(albedo*(SKY*.9*ao+.05),env,clear); float so=saturate1(pow(nv+ao,exp2(-12.*rough-1.))-1.+ao); so=mix(so,1.,.35*glazeK*(1.-inside));
