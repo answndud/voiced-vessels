@@ -38,8 +38,8 @@ export function createSound(ring) {
     };
     parts = {
       all: all.gain,
-      air: layer(7.3, 'lowpass', 420, 0.3, 0.05),
-      leaf: layer(11.9, 'bandpass', 2300, 0.5, 0.016),
+      air: layer(7.3, 'lowpass', 420, 0.3, 0.018),
+      leaf: layer(11.9, 'bandpass', 2300, 0.5, 0.008),
       wheel: layer(5.1, 'lowpass', 130, 0.6, 0),
       out: all,
     };
@@ -197,16 +197,16 @@ export function createSound(ring) {
       now.wheel += (wheel - now.wheel) * Math.min(1, dt * 3);
       now.fire += (fire - now.fire) * Math.min(1, dt * 3);
       now.near += ((near ? 1 : 0) - now.near) * Math.min(1, dt * 1.5);
-      // 유약을 고를 때는 손이 조용해지는 만큼 작업실의 공기가 가까이 들린다
-      to(parts.air.g, (0.055 + 0.04 * now.near) * (1 - 0.6 * now.fire));
-      to(parts.leaf.g, 0.016 + 0.014 * now.near);
+      // 유약을 고를 때는 바탕 소음을 낮춰 붓는 소리와 붓질이 앞에 들리게 한다
+      to(parts.air.g, (0.034 - 0.016 * now.near) * (1 - 0.6 * now.fire));
+      to(parts.leaf.g, 0.012 - 0.004 * now.near);
       if (now.brush > 0.01 || hair) {
         const { g, f } = brushing();
         to(g, 0.8 * now.brush ** 0.7, 0.05);
         to(f, 1100 + 1300 * now.brush, 0.08);
         now.brush = now.brush < 0.02 ? 0 : now.brush * 0.45;
       }
-      to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire));
+      to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire) * (1 - 0.7 * now.near));
       if (now.fire > 0.02) burn(2 * now.fire ** 0.6);
       else out();
       if (now.fire < 0.1 && (bird -= dt) < 0) {
