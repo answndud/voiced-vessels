@@ -574,13 +574,7 @@ function tint(dt) {
   U.base.value.lerp({ x: to.base[0], y: to.base[1], z: to.base[2] }, k);
   U.warm.value += (to.warm - U.warm.value) * k;
   const s = U.special.value;
-  goalOf.fromArray(to.special);
-  // 그물의 크기가 다른 유약으로 바꿀 때는 금이 사라졌다가 새로 난다
-  if (U.net.value !== to.net) {
-    if (s.w < 0.03) U.net.value = to.net;
-    goalOf.w = 0;
-  }
-  s.lerp(goalOf, k);
+  s.lerp(goalOf.fromArray(to.special), k);
   if (phase === 'start' && glaze === 0 && dry === 0 && (paint.strokes.length || to !== GLAZES[1] || U.coat.value.x || U.coat.value.y)) {
     U.coat.value.set(0, 0, 0, 0);
     paint.clear();

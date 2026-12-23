@@ -39,12 +39,11 @@ export function createVessel(U, small) {
       lean: { value: new THREE.Vector4() },
       tIrr: U.tIrr,
       tPaint: { value: null },
-      absorb: { value: new THREE.Vector3(0.5, 0.295, 0.365) },
+      absorb: { value: new THREE.Vector3(0.52, 0.25, 0.34) },
       base: { value: new THREE.Vector3(1, 1, 1) },
       warm: { value: 1 },
-      special: { value: new THREE.Vector4(0, 0, 0, 1) },
-      seed: { value: 0 }, // 그릇마다 다른 얼룩과 금의 자리
-      net: { value: 3 }, // 금이 이루는 그물의 촘촘함. 둘레에서 이어지도록 정수로 둔다
+      special: { value: new THREE.Vector4(0, 0, 0, 0) },
+      seed: { value: 0 }, // 그릇마다 다른 붓질과 얼룩의 자리
       tGroove: { value: tGroove },
       uWall: { value: new THREE.Vector2(0, 1) }, // 바깥벽이 시작하는 자리와 길이(cm)
       rawA: { value: new THREE.Vector3(0.6, 0.6, 0.55) }, // 먼저 입힌 유약과 지금 붓는 유약
@@ -65,7 +64,7 @@ export function createVessel(U, small) {
         vN=normalize(vec3(d.x*n.x-d.y*nt,n.y,d.y*n.x+d.x*nt)); vP=vec3(d.x*r,y,d.y*r); vTh=A; vA=b; vB=vec4(c.xyz,float(i)>${(INNER + 0.5).toFixed(1)}?1.:0.);
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fragmentShader: `precision highp float; centroid in vec3 vP,vN; centroid in vec4 vA,vB; centroid in float vTh; uniform float uLen; layout(location=0) out vec4 outColor;
-      uniform samplerCube tEnv; uniform sampler2D tIrr,tPaint; uniform sampler2D tGroove; uniform vec3 absorb,base,rawA,rawB; uniform vec2 uWall,brushAB; uniform vec4 special,coat,touch; uniform float warm,seed,net;
+      uniform samplerCube tEnv; uniform sampler2D tIrr,tPaint; uniform sampler2D tGroove; uniform vec3 absorb,base,rawA,rawB; uniform vec2 uWall,brushAB; uniform vec4 special,coat,touch; uniform float warm,seed;
       ${LIGHT}
       const float PI=3.14159265;
       vec4 irradiance(vec3 n){ return texture(tIrr,vec2(atan(n.z,n.x)/(2.*PI)+.5,acos(clamp(n.y,-1.,1.))/PI)); }
@@ -87,7 +86,7 @@ export function createVessel(U, small) {
       vec3 carved(vec2 q){ float g=(q.y-uWall.x)/uWall.y; float t=g*${TURNS}.-q.x, n=floor(t+.5), at=(n+q.x)/${TURNS}.; if(at<0.||at>1.) return vec3(0.); float loud=textureLod(tGroove,vec2(at,.5),0.).r; loud*=.35+.65*loud; float w=.10+.11*loud, x=(t-n)*uWall.y/${TURNS}./w;
         float m=exp(-x*x); float lip_=exp(-(abs(x)-1.9)*(abs(x)-1.9)*2.2)*.16; float ends=smoothstep(0.,.05,g)*smoothstep(1.,.955,g); return vec3((m-lip_)*(.003+.057*loud)*ends,loud,m*ends*smoothstep(.02,.2,loud)); }
       // 흰 흙물을 귀얄로 바른 자국
-      float brushed(vec2 q){ float a=fine(vec2(q.x*2.,q.y*.045+seed)).r, l=textureLod(tNoise,vec2(q.x*1.,q.y*.13+a*.10),fineLod).b*.6+textureLod(tNoise,vec2(q.x*2.,q.y*.37+.4),fineLod+1.3).b*.4; float where=fine(vec2(q.x*1.,q.y*.02+seed*1.7)).g; return smoothstep(.34,.56,l*.86+where*.60-.22+.18*a); }
+      float brushed(vec2 q){ float a=fine(vec2(q.x*2.,q.y*.045+seed)).r, l=textureLod(tNoise,vec2(q.x*1.,q.y*.13+a*.10),fineLod).b*.6+textureLod(tNoise,vec2(q.x*2.,q.y*.37+.4),fineLod+1.3).b*.4; float where=fine(vec2(q.x*1.,q.y*.02+seed*1.7)).g; return smoothstep(.20,.60,l*.86+where*.60-.22+.18*a); }
       float carveK;
       // 흙 속의 쇳가루가 배어 나온 작은 점. 드물게, 둥글게
       float speck(vec2 q){ vec2 c=floor(q); vec4 k=textureLod(tNoise,(c+.5)*vec2(.0390625,.1171875),0.); vec3 k3=fract(k.rgb*vec3(91.7,173.3,57.1)); if(k3.x>.10) return 0.; float d=length(q-c-.3-.4*k3.yz); return smoothstep(.06+.07*k3.z,.02,d); }
@@ -139,19 +138,16 @@ export function createVessel(U, small) {
         float slant=1.+.35*(1.-nv); vec3 body=mix(vec3(.66,.64,.585),vec3(.60,.52,.42),smoothstep(.45,.1,d));
         glaze=body*base*exp(-absorb*d*slant);
         // 분청: 회색 흙에 흰 흙물을 귀얄로 바르고 맑은 유약을 덮는다. 홈에서는 흙물이 벗겨져 회색 줄이 드러난다
-        if(special.x>.01){ float b_=brushed(st)*(1.-.80*cut.z*carveK)*mix(1.,.35,smoothstep(.975,1.,h)); glaze=mix(glaze,vec3(.80,.775,.70)*exp(-vec3(.10,.09,.15)*d),special.x*b_*.93); glaze*=mix(1.,.82+.3*mid.b,special.x); }
+        if(special.x>.01){ float b_=brushed(st)*(1.-.80*cut.z*carveK)*mix(1.,.35,smoothstep(.975,1.,h)); glaze=mix(glaze,vec3(.80,.775,.70)*exp(-vec3(.10,.09,.15)*d),special.x*mix(.58,.95,b_)); glaze*=mix(1.,.95+.10*mid.g,special.x); }
         // 흑유: 얇아진 테두리와 도드라진 곳은 쇠가 붉게 비친다
         if(special.z>.01){ float thin=smoothstep(.80,.18,d-(mid.g-.5)*.35); vec3 rust=mix(vec3(.013,.0095,.009),vec3(.215,.070,.024),thin); glaze=mix(glaze,rust*(.8+.4*mid.b),special.z); }
         // 진사: 구리가 붉게 피고, 숨이 닿은 자리는 초록으로 남는다. 얇은 테두리는 희게 바랜다
-        if(special.y>.01){ vec4 c1=fine(vec2(u*1.,s*.018+seed)),c2=fine(vec2(u*3.,s*.05+seed*2.3)); float g_=smoothstep(.56,.80,c1.r*.62+c2.g*.38+.05*h), pale=smoothstep(.62,.20,d)+.25*smoothstep(.60,.75,c2.r);
-          vec3 red=mix(vec3(.33,.036,.030),vec3(.095,.009,.012),smoothstep(.75,1.75,d)); red*=.75+.5*c2.b; vec3 k=mix(red,mix(vec3(.205,.235,.175),vec3(.27,.105,.085),smoothstep(.85,.25,g_)),g_*.90); k=mix(k,vec3(.60,.53,.45),saturate1(pale)*.85); glaze=mix(glaze,k,special.y); }
+        if(special.y>.01){ vec4 c1=fine(vec2(u*1.,s*.018+seed)),c2=fine(vec2(u*3.,s*.05+seed*2.3)); float g_=smoothstep(.66,.90,c1.r*.62+c2.g*.38+.05*h), pale=smoothstep(.62,.20,d)+.25*smoothstep(.60,.75,c2.r);
+          vec3 red=mix(vec3(.33,.036,.030),vec3(.095,.009,.012),smoothstep(.75,1.75,d)); red*=.90+.22*c2.g; vec3 k=mix(red,mix(vec3(.205,.235,.175),vec3(.27,.105,.085),smoothstep(.85,.25,g_)),g_*.90); k=mix(k,vec3(.60,.53,.45),saturate1(pale)*.85); glaze=mix(glaze,k,special.y); }
         // 산소가 덜 빠진 자리는 살짝 누렇다
         glaze=mix(glaze,glaze*vec3(1.18,1.04,.84),.30*warm*smoothstep(.50,.72,big.g+.25*mid.r-.1));
-        // 빙렬: 유약 속의 가는 금. 멀어지면 사라진다
-        vec2 cq=vec2(u*net,s*.0273*net); if(inside>.5)cq=vec2(cos(vTh),sin(vTh))*max(0.,uLen-s)*.026*net; cq+=fract(seed*vec2(1.37,2.11)+net*.31); // 안쪽은 바닥 한가운데에서 펼친 자리로
-        float ck=textureLod(tNoise,cq+(mid.rg-.5)*.012,0.).a; float cw=max(.015,px*.317*net); vec4 where_=fine(vec2(u*2.,s*.034+seed*.77+net*.17)); float much=.5+.5*sin(seed*7.3+net); // 금이 모인 자리와 넓이도 그릇마다 다르다
-        float crack=smoothstep(cw,cw*.15,ck)*min(1.,.022/cw)*smoothstep(.10,.03,px)*smoothstep(.5,1.1,d)*smoothstep(.42,.60,where_.r*.65+where_.g*.35+.14*much)*special.w;
-        glaze*=1.-.42*crack*(.5+.8*big.r); float iron=(speck(vec2(u*40.,s*.8))+.7*speck(vec2(u*96.+.5,s*1.9+7.)))*mix(1.,smoothstep(2.,4.,r),inside); glaze*=1.-.62*saturate1(iron)*vec3(.5,.8,1.)*(1.-.9*special.z)*(1.-.6*special.y)*mix(.35,1.,special.w);
+        // 쇳가루 점은 드물고 옅게. 많으면 그릇이 지저분해 보인다
+        float iron=(speck(vec2(u*40.,s*.8))+.7*speck(vec2(u*96.+.5,s*1.9+7.)))*mix(1.,smoothstep(2.,4.,r),inside); glaze*=1.-.62*saturate1(iron)*vec3(.5,.8,1.)*(1.-.9*special.z)*(1.-.6*special.y)*.3;
         // 손끝이 닿은 홈이 은은하게 밝아진다
         if(touch.w>.01) glaze*=1.+touch.w*.5*cut.z*exp(-pow((h-touch.y)*16.,2.)); }
         vec3 albedo=mix(clay,glaze,glazeK);

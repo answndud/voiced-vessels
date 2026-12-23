@@ -223,7 +223,7 @@ export function spotOn(x, y, camera, pot, U) {
 /* ---------- 유약의 색 ---------- */
 export const linear = hex =>
   [1, 3, 5].map(i => (v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))(parseInt(hex.slice(i, i + 2), 16) / 255));
-export const CELADON = { absorb: [0.5, 0.295, 0.365], base: [1, 1, 1], warm: 1 };
+export const CELADON = { absorb: [0.52, 0.25, 0.34], base: [1.06, 1.08, 1.06], warm: 0.2 };
 // 고른 색이 보통 두께에서 나오도록 유약이 빛을 먹는 정도를 정한다. 그래서 테두리는 얇아 밝고, 고인 곳은 짙다
 export function glazeOf(hex) {
   if (!hex) return CELADON;

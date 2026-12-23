@@ -429,8 +429,11 @@ async function adorn() {
   };
   await settle();
   ok(
-    '구우면 처음에는 지금까지의 청자색',
-    await page.evaluate("app.deco.glaze.absorb.join() === '0.5,0.295,0.365' && app.deco.glaze.base.join() === '1,1,1'"),
+    '구우면 처음에는 청자',
+    await page.evaluate(async () => {
+      const { GLAZES } = await import('./src/glazes.js');
+      return GLAZES[1].name === '청자' && app.deco.glaze === GLAZES[1];
+    }),
   );
   await page.click('#adorn');
   await settle();
@@ -557,7 +560,7 @@ async function adorn() {
   ok('사진을 찍은 뒤 화면 크기가 그대로', (await page.evaluate('[app.renderer.domElement.width, app.scale()].join()')) === size);
   await page.click('#anew');
   await settle();
-  ok('새로 빚으면 그림과 색이 처음으로 돌아감', await page.evaluate('app.paint.strokes.length === 0 && app.deco.glaze.warm === 1'));
+  ok('새로 빚으면 그림과 색이 처음으로 돌아감', await page.evaluate("app.paint.strokes.length === 0 && app.deco.glaze.name === '청자'"));
   await page.close();
 }
 
