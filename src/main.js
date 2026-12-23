@@ -356,9 +356,7 @@ canvas.addEventListener('pointermove', e => {
   if (stroke && fingers.has(e.pointerId)) {
     for (const p of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
       const [x, y] = stroke,
-        way = Math.hypot(p.clientX - x, p.clientY - y),
-        n = Math.ceil(way / 5);
-      sound.brush(clamp(way / 24, 0, 1));
+        n = Math.ceil(Math.hypot(p.clientX - x, p.clientY - y) / 5);
       for (let i = 1; i <= n; i++) paint.move(spotOn(mix(x, p.clientX, i / n), mix(y, p.clientY, i / n), camera, pot, U));
       stroke = [p.clientX, p.clientY];
     }

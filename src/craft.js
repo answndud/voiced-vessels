@@ -66,23 +66,3 @@ export function swish(rate, seconds, rnd) {
   }
   return out;
 }
-
-// 그림 그리는 부드러운 붓: 알갱이나 박자 없이 한 결로 이어지는 소리가 아주 천천히 부풀었다 잦아든다.
-// 같은 잡음을 두 바퀴 걸러 두 번째 바퀴만 쓰므로 끝과 처음이 저절로 이어진다
-export function whisper(rate, seconds, rnd) {
-  const n = Math.round(rate * seconds),
-    raw = Float32Array.from({ length: n }, () => rnd() * 2 - 1),
-    out = new Float32Array(n);
-  let a = 0,
-    b = 0,
-    c = 0,
-    low = 0;
-  for (let i = 0; i < n * 2; i++) {
-    a += (raw[i % n] - a) * 0.2;
-    b += (a - b) * 0.2;
-    c += (b - c) * 0.2; // 날카로운 쪽을 세 번 깎는다
-    low += (c - low) * 0.06; // 웅웅거리는 낮은 쪽을 던다
-    if (i >= n) out[i - n] = (c - low) * (1 + 0.22 * Math.sin((TAU * 3 * i) / n) + 0.12 * Math.sin((TAU * 5 * i) / n + 1));
-  }
-  return out;
-}

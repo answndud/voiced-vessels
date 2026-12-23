@@ -1,6 +1,6 @@
 // 작업실의 주변 소리. 장작 타는 소리만 녹음이고 나머지는 계산으로 만든다. 사용자가 켜거나 유약 입히기를 누르기 전에는 아무것도 시작하지 않는다.
 // 길이가 서로 다른 잡음을 겹치고 새소리는 그때그때 새로 지어, 되풀이되는 자리가 들리지 않는다.
-import { pouring, swish, whisper } from './craft.js';
+import { pouring, swish } from './craft.js';
 import { struck } from './ring.js';
 
 export function createSound(ring) {
@@ -13,7 +13,7 @@ export function createSound(ring) {
     wood = null, // 이어 붙일 수 있게 다듬은 소리
     burning = null, // 지금 타고 있는 것
     wait = 0;
-  const now = { wheel: 0, fire: 0, near: 0, brush: 0, pace: 0 },
+  const now = { wheel: 0, fire: 0, near: 0 },
     playing = new Set(); // 걸어 둔 소리. 빚으러 돌아가면 함께 거둔다
   function build() {
     const c = ring.open(),
@@ -128,21 +128,6 @@ export function createSound(ring) {
     playing.add(s);
     s.onended = () => playing.delete(s);
   }
-  // 붓이 겉면에 닿아 있는 동안의 결. 처음 그릴 때 만든다
-  let hair = null;
-  function brushing() {
-    if (hair) return hair;
-    const c = ring.context,
-      seconds = 5.3,
-      b = c.createBuffer(1, Math.round(c.sampleRate * seconds), c.sampleRate);
-    b.copyToChannel(whisper(c.sampleRate, seconds, Math.random), 0);
-    const s = new AudioBufferSourceNode(c, { buffer: b, loop: true }),
-      f = new BiquadFilterNode(c, { type: 'bandpass', frequency: 1500, Q: 0.3 }),
-      g = new GainNode(c, { gain: 0 });
-    s.connect(f).connect(g).connect(parts.out);
-    s.start();
-    return (hair = { f: f.frequency, g: g.gain });
-  }
   return {
     ready: fetchFire,
     // 유약 붓기. 시각은 bowls.js에서 사발이 움직이는 때와 같다. brushed: 귀얄로 바르는 분청인지
@@ -158,10 +143,6 @@ export function createSound(ring) {
           cue(swish(c.sampleRate, 0.42 + 0.12 * rnd(), rnd), 1.25 + k * 0.46 + 0.06 * rnd(), 0.5, k % 2 ? 0.25 : -0.25);
       cue(struck(c.sampleRate, { midi: 60, size: 0, fired: false }), 3.68, 0.3, 0.3); // 내려놓는 소리
       cue(clay(80 + 2 * rnd(), 0.3), 3.69, 0.11, 0.3);
-    },
-    // 그림을 그리는 붓. pace: 0~1 빠르기
-    brush(pace) {
-      now.pace = Math.max(now.pace, pace);
     },
     get burning() {
       return !!burning;
@@ -200,14 +181,6 @@ export function createSound(ring) {
       // 유약을 고를 때는 바탕 소음을 낮춰 붓는 소리와 붓질이 앞에 들리게 한다
       to(parts.air.g, (0.034 - 0.016 * now.near) * (1 - 0.6 * now.fire));
       to(parts.leaf.g, 0.012 - 0.004 * now.near);
-      // 손의 빠르기를 그대로 따르면 소리가 떨리므로 천천히 따라간다
-      now.brush += (now.pace - now.brush) * 0.5;
-      now.pace = 0;
-      if (now.brush > 0.01 || hair) {
-        const { g, f } = brushing();
-        to(g, 0.36 * now.brush ** 0.8, 0.13);
-        to(f, 1300 + 500 * now.brush, 0.25);
-      }
       to(parts.wheel.g, 0.09 * now.wheel * (1 - 0.8 * now.fire) * (1 - 0.7 * now.near));
       if (now.fire > 0.02) burn(2 * now.fire ** 0.6);
       else out();
