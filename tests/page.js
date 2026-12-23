@@ -349,6 +349,8 @@ async function byHand() {
   await page.click('#speak');
   await page.waitForFunction(PHASE('hands'));
   ok('마이크를 거절하면 손으로 이어짐', (await page.textContent('#hint')) === '마이크 없이 손으로 빚어요');
+  const why = await page.textContent('#why');
+  ok('마이크가 왜 안 열렸는지 알려 줌', why.length > 8, why);
   await page.mouse.move(180, 420);
   await page.mouse.down();
   for (let i = 0; i < 40; i++) {

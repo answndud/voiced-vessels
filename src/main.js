@@ -790,6 +790,7 @@ let phase = 'start',
   turnOf = 0; // 늦게 도착한 마이크 허락을 가려낸다
 function enter(next) {
   phase = next;
+  $('why').textContent = '';
   waited = 0;
   main.dataset.phase = next;
   settled = false;
@@ -829,6 +830,17 @@ function hush() {
   mic = null;
   turnOf++;
 }
+// 마이크가 왜 안 열렸는지, 무엇을 하면 되는지 한 줄로
+function barred(e) {
+  if (!isSecureContext) return '이 주소에서는 마이크가 열리지 않아요. https나 localhost로 열어 주세요';
+  if (e.name === 'NotAllowedError')
+    return /system/i.test(e.message)
+      ? '기기 설정에서 이 브라우저의 마이크를 허락해 주세요'
+      : '목소리로 빚으려면 브라우저에서 마이크를 허락하고 새로고침해 주세요';
+  if (e.name === 'NotFoundError') return '연결된 마이크를 찾지 못했어요';
+  if (e.name === 'NotReadableError') return '다른 앱이 마이크를 쓰고 있는지 확인해 주세요';
+  return '이 브라우저에서는 마이크를 열지 못했어요';
+}
 async function speak() {
   hush();
   const mine = turnOf;
@@ -841,14 +853,17 @@ async function speak() {
     const opened = await openMic(hear, () => phase === 'listen' && finish());
     if (mine !== turnOf) return opened.close();
     mic = opened;
-  } catch {
+  } catch (e) {
     if (mine !== turnOf) return;
+    console.warn('마이크를 열지 못함:', e.name, e.message);
     // 카카오톡 안에서는 마이크가 막히기도 한다. 이 주소는 공식 보장이 없어 있으면 좋은 것으로만 둔다
     if (/KAKAOTALK/i.test(navigator.userAgent)) {
       $('outside').href = `kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}`;
       $('outside').hidden = false;
     }
-    return shapeByHand('마이크 없이 손으로 빚어요');
+    shapeByHand('마이크 없이 손으로 빚어요');
+    $('why').textContent = barred(e);
+    return;
   }
   take = createTake(free);
   enter('listen');
@@ -924,7 +939,7 @@ function guide(dt) {
     goal = rising(hands.seconds, hands.laid, null, 0, hands.free);
     if (hands.seconds > SHORTEST) {
       offer('finish', true);
-      if (hands.seconds > 1) say('');
+      if (hands.seconds > 1) say(($('why').textContent = ''));
     } else if (waited > 2.6 && $('hint').textContent !== HOW) say(HOW);
   } else if (phase === 'tidy') {
     grown.u = Math.min(1, grown.u + dt / 1.2);
