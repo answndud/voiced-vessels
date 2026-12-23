@@ -784,6 +784,13 @@ async function firing(width, height) {
   await page.click('#heat');
   const label = () => page.evaluate("[app.sound.on, document.getElementById('sound').textContent].join()");
   ok(`${at} 굽기를 누르면 불 소리가 켜지고 끌 수 있음`, (await label()) === 'true,소리 끄기' && (await page.evaluate('speakers')) === 1);
+  // 녹음을 받아 실제로 틀기까지 기다린다
+  await page.evaluate(() => app.step(3.5));
+  const burns = await page
+    .waitForFunction(() => (app.step(0.02), app.sound.burning), null, { timeout: 5000, polling: 60 })
+    .then(() => true)
+    .catch(() => false);
+  ok(`${at} 가마에서 장작 타는 소리가 남`, burns);
   const run = await page.evaluate(() => {
     let was = null,
       leap = 0,
@@ -829,7 +836,8 @@ async function firing(width, height) {
   await page.mouse.up();
   ok(`${at} 가로로 끌면 돎`, Math.abs((await page.evaluate('app.U.spin.value')) - from) > 0.1);
   await page.click('#sound');
-  ok(`${at} 소리 끄기`, (await label()) === 'false,소리 켜기');
+  await page.evaluate(() => app.step(1));
+  ok(`${at} 소리 끄기`, (await label()) === 'false,소리 켜기' && !(await page.evaluate('app.sound.burning')));
   // 건너뛰기
   await page.click('#anew');
   await page.evaluate(() => {

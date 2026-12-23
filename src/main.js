@@ -915,6 +915,7 @@ $('fire').onclick = () => {
   offer('knock', true);
   enter('glaze');
   say2('어떤 유약을 입힐까요');
+  if (!muted) sound.ready();
 };
 $('heat').onclick = () => {
   if (phase !== 'glaze' || bowls.busy || U.coat.value.y < 1) return;

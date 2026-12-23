@@ -225,31 +225,5 @@ ok(
   const hush = vessel({ ...SAMPLES[0], pitch: SAMPLES[0].pitch.map(() => null) });
   ok('속삭임도 높이마다 음이 다름', Math.abs(noteAt(hush, 0.05) - noteAt(hush, 0.55)) > 1);
 }
-// 장작 소리: 튀는 소리와 지글거림에 잘못된 값이나 갑작스러운 끊김이 없다
-{
-  const { burst, crackle, sizzle } = await import('../src/fire.js'),
-    rnd = random(7);
-  let broken = 0,
-    pops = 0,
-    span = 0;
-  const gaps = [];
-  for (let i = 0; i < 300; i++) {
-    const { list, next } = burst(1, rnd);
-    pops += list.length;
-    span += next;
-    gaps.push(next);
-    if (!(next > 0.05) || list.some(p => !(p.at >= 0) || !(p.level > 0 && p.level <= 0.9) || Math.abs(p.side) > 1)) broken++;
-    const w = crackle(48000, list[0].size, rnd);
-    if (!w.every(v => Math.abs(v) <= 1.0001) || Math.abs(w[0]) > 0.01 || Math.abs(w[w.length - 1]) > 0.01) broken++;
-  }
-  const fry = sizzle(48000, 2, rnd),
-    peak = fry.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-  ok('장작 튀는 소리에 잘못된 값이 없음', !broken && fry.every(Number.isFinite) && peak < 1.5, `${broken}, 지글거림 ${peak.toFixed(2)}`);
-  ok(
-    '장작이 고르지 않게, 1초에 4~16번 튐',
-    pops / span > 4 && pops / span < 16 && Math.max(...gaps) > 3 * middle(gaps),
-    `${(pops / span).toFixed(1)}번, 쉼 ${middle(gaps).toFixed(2)}~${Math.max(...gaps).toFixed(2)}초`,
-  );
-}
 console.log(failed ? `${failed}개 실패` : '모두 통과');
 process.exitCode = failed ? 1 : 0;
