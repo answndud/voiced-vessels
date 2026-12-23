@@ -502,7 +502,13 @@ function tint(dt) {
   U.warm.value += (to.warm - U.warm.value) * k;
   const s = U.special.value;
   s.lerp(goalOf.fromArray(to.special), k);
-  if (phase === 'start' && glaze === 0 && dry === 0 && (paint.strokes.length || to !== GLAZES[1] || U.coat.value.x || U.coat.value.y)) {
+  // 구운 색이 다 빠지기 전에 다음 그릇을 빚기 시작해도 앞 그릇의 그림이 따라오지 않게, 빚는 동안에도 본다
+  if (
+    ['start', 'ask', 'listen', 'hands', 'tidy'].includes(phase) &&
+    glaze === 0 &&
+    dry === 0 &&
+    (paint.strokes.length || to !== GLAZES[1] || U.coat.value.x || U.coat.value.y)
+  ) {
     U.coat.value.set(0, 0, 0, 0);
     paint.clear();
     plain();
@@ -729,7 +735,8 @@ function finish() {
   enter('tidy');
 }
 function renew() {
-  if (kiln) return;
+  if (phase === 'kiln') return;
+  if (kiln) cooled(); // 가마는 떠났고 그릇만 식는 중이다
   // 완성한 그릇은 앞 주소에 남아 있어 뒤로 가기로 되찾는다
   if (location.hash) history.pushState(null, '', location.pathname + location.search);
   got = false;
@@ -840,6 +847,8 @@ $('adorn').onclick = () => {
 };
 // 다가간 채로 나오면 단추가 숨으므로 제자리로 물러난다
 function adorned() {
+  if (stroke) paint.end();
+  stroke = null;
   cam.toZoom = 1;
   enter('fired');
   remember();
@@ -911,14 +920,16 @@ function weigh() {
   if (phase === 'send') clear();
 }
 function give() {
-  if (parcel) return;
+  if (phase !== 'fired') return;
   turning = 0;
   cam.toZoom = 1;
   cam.toPitch = 14;
   $('name').value = $('word').value = ''; // 보내는 사람은 이어서 보낼 때를 위해 남긴다
   $('copy').hidden = true;
   box.write('');
-  wrap(OPEN.end - 0.01, 0);
+  if (parcel)
+    parcel.to = 0; // 열리던 상자를 그대로 다시 닫는다
+  else wrap(OPEN.end - 0.01, 0);
   weigh();
   enter('send');
 }
@@ -932,7 +943,7 @@ async function send(painted, button) {
   if (phase !== 'send') return;
   // 메신저의 미리보기에 상자가 보이도록 선물만의 주소를 거쳐 간다
   const url = `${new URL('gift/', location.origin + location.pathname)}#${card(painted)}`,
-    label = button.textContent;
+    label = (button.dataset.label ||= button.textContent); // 바뀐 글을 원래 글로 잘못 기억하지 않게 한다
   if (matchMedia('(pointer: coarse)').matches && navigator.share) {
     try {
       return await navigator.share({ title: '목소리로 빚은 그릇', url });
@@ -1045,6 +1056,8 @@ addEventListener('keyup', e => {
   if (e.key === 'ArrowUp') hands.held.up = 0;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') hands.held.side = 0;
 });
+// 창을 떠나면 키를 뗀 것을 알 수 없다
+addEventListener('blur', () => hands && Object.assign(hands.held, { up: 0, side: 0 }));
 // 전화가 오거나 다른 탭으로 가면 마이크를 끄고, 그때까지의 모양에서 손질로 간다
 document.addEventListener('visibilitychange', () => {
   sound.hold(document.hidden || ['ask', 'listen', 'hands'].includes(phase));
@@ -1101,6 +1114,7 @@ const quiet = () =>
   near(cam.pitch, cam.toPitch, 0.02) &&
   (calmly.matches || (near(cam.px, cam.toX, 0.01) && near(cam.py, cam.toY, 0.01))) &&
   near(cam.room, phase === 'deco' ? 1 : 0, 0.004) &&
+  near(cam.lift, cam.toLift, 0.002) &&
   ['x', 'y', 'z'].every((k, i) => near(U.absorb.value[k], deco.glaze.absorb[i], 0.004) && near(U.base.value[k], deco.glaze.base[i], 0.004));
 
 let last = 0;

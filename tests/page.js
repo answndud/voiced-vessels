@@ -1149,6 +1149,65 @@ async function kept() {
   await page.close();
 }
 
+// 한 번 고친 결함이 되살아나지 않는지
+async function mended() {
+  const run = (page, sec) => page.evaluate(n => { for (let i = 0; i < n * 60; i++) app.step(1 / 60); }, sec); // prettier-ignore
+  let page = await open('&fired&shape=2', 900, 700);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await run(page, 1);
+  await page.evaluate(() => document.getElementById('after').classList.remove('away'));
+  await page.click('#give');
+  await run(page, 2);
+  await page.click('#send');
+  await page.waitForFunction("document.getElementById('send').textContent.includes('복사')");
+  await page.click('#send');
+  await page.waitForTimeout(2900);
+  ok('거푸 복사해도 단추의 글이 돌아옴', (await page.textContent('#send')) === '링크 보내기', await page.textContent('#send'));
+  await page.click('#keep');
+  await run(page, 0.3);
+  await page.click('#give');
+  ok('상자가 물러나는 동안에도 선물하기가 눌림', await page.evaluate(PHASE('send')));
+  await run(page, 6);
+  ok('다시 닫은 상자가 그대로 닫혀 있음', await page.evaluate('app.parcel()?.at === 0'));
+  await page.close();
+
+  page = await open('&shape=2', 900, 700);
+  await page.click('#fire');
+  await run(page, 2);
+  await page.evaluate(() => app.dip(4));
+  await run(page, 5);
+  await page.click('#heat');
+  await run(page, 11.6);
+  const state = await page.evaluate(() => {
+    const before = app.state().phase + !!app.kiln();
+    document.getElementById('anew').click();
+    return [before, app.state().phase, app.kiln()];
+  });
+  ok('그릇이 식는 동안에도 새로 빚기가 눌림', state.join() === 'firedtrue,start,', state.join());
+  await page.close();
+
+  page = await open('&fired&shape=2', 900, 700);
+  await run(page, 1);
+  const drawn = await page.evaluate(() => {
+    app.paint.begin('#1a1a1a', 0.3, false);
+    for (let x = 400; x < 500; x += 5) app.paint.move(app.spotOn(x, 350));
+    app.paint.end();
+    app.renew();
+    for (let i = 0; i < 12; i++) app.step(1 / 60);
+    document.getElementById('touch').click();
+    return app.paint.strokes.length;
+  });
+  await run(page, 3);
+  ok('앞 그릇의 그림이 새 그릇에 따라오지 않음', drawn === 1 && (await page.evaluate('app.paint.strokes.length')) === 0);
+  await page.keyboard.down('ArrowUp');
+  await run(page, 0.5);
+  const grown = await page.evaluate(() => (dispatchEvent(new Event('blur')), app.state().seconds));
+  await run(page, 1.5);
+  const later = await page.evaluate('app.state().seconds');
+  ok('키를 누른 채 창을 떠나면 흙이 멈춤', later - grown < 0.2, `${grown.toFixed(2)}초 → ${later.toFixed(2)}초`);
+  await page.close();
+}
+
 // 이름을 적으면 그것만: node tests/page.js firing layout
 const only = process.argv.slice(2),
   group = async list => {
@@ -1159,7 +1218,7 @@ await group([[layout, 1440, 900], [layout, 390, 844], [layout, 375, 667], [layou
 await group([[byVoice], [byHand]]);
 await group([[firing, 1440, 900], [firing, 390, 844], [firing, 375, 667]]); // prettier-ignore
 await group([[waiting], [trouble], [freedom]]);
-await group([[places], [kept]]);
+await group([[places], [kept], [mended]]);
 await group([[adorn], [brush], [gift]]);
 await group([[delay]]); // 시간을 재는 것은 혼자
 await browser.close();

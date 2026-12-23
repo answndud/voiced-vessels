@@ -138,5 +138,5 @@ export function createPour({ U, cam, now, bowls, sound }, room) {
     });
   }
 
-  return { lay, dip, serve, fresh: () => press(tags, null) };
+  return { lay, dip, serve, fresh: () => (bowls.stop(), press(tags, null)) };
 }

@@ -97,6 +97,8 @@ export function createBowls(U, glazes) {
     pour(i, rim, side) {
       pouring = { i, t: 0, rim, side };
     },
+    // 붓던 것을 그만둔다
+    stop: () => (pouring = null),
     // 부은 정도 0~1을 돌려준다. 붓고 있지 않으면 null
     step(dt) {
       shown = clamp(shown + (wanted ? dt / 1.5 : -dt / 1.1), 0, 1);
