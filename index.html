@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>목소리로 빚는 그릇</title>
+<meta name="description" content="아침 햇빛이 드는 창가, 물레 위의 그릇 하나.">
+<meta name="theme-color" content="#cdbfa9">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M11 4h10c0 4 7 7 7 14 0 6-4 10-7 10H11c-3 0-7-4-7-10C4 11 11 8 11 4z' fill='%238fae9b'/%3E%3C/svg%3E">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<link rel="modulepreload" href="vendor/three.module.js"><link rel="modulepreload" href="vendor/three.core.js"><link rel="preload" href="light/studio.bin" as="fetch" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" role="img" aria-label="아침 햇빛이 드는 창가, 물레 위의 그릇. 화살표 키로 돌려 볼 수 있습니다"></canvas>
+<main>
+  <h1>목소리로<br> 빚는 그릇</h1>
+  <div id="state" role="group" aria-label="상태"><button type="button">젖은 흙</button><button type="button">구운 청자</button></div>
+  <div id="shapes" role="group" aria-label="그릇 모양"></div>
+</main>
+<div id="sorry" role="alert" hidden><p></p><button type="button">다시 열기</button></div>
+<noscript>이 작품을 보려면 자바스크립트를 켜 주세요.</noscript>
+<script>
+// 본 코드를 받지 못해도 알려 줄 수 있도록 여기에 둔다
+(function () {
+  var box = document.getElementById('sorry'), view = document.getElementById('view');
+  function trouble(text, retry) { box.hidden = false; box.firstElementChild.textContent = text; box.lastElementChild.hidden = !retry; document.body.classList.add('trouble'); }
+  function failed(why) {
+    if (view.classList.contains('ready')) return;
+    clearTimeout(slow); if (/webgl/i.test(why)) trouble('이 기기에서는 3D 화면을 열 수 없습니다. 다른 브라우저로 열어 주세요.', false); else trouble('화면을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.', true);
+  }
+  var slow = setTimeout(function () { if (!view.classList.contains('ready')) trouble('아직 불러오는 중입니다. 조금만 더 기다려 주세요.', false); }, 20000);
+  box.lastElementChild.addEventListener('click', function () { location.reload(); });
+  addEventListener('error', function (e) { if (e.target === window) failed(e.message); else if (e.target.tagName === 'SCRIPT') failed(''); }, true);
+  addEventListener('unhandledrejection', function (e) { failed(String(e.reason && e.reason.message)); });
+  window.trouble = trouble; window.settled = function () { clearTimeout(slow); box.hidden = true; document.body.classList.remove('trouble'); };
+})();
+</script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
