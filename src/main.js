@@ -264,6 +264,7 @@ let phase = 'start',
   hands = null,
   grown = null, // 손질할 때: { t, laid, to, u }
   waited = 0, // 이 단계에서 지난 시간
+  free = false, // 자유도: 하(다듬어 준다) / 상(빚은 그대로 둔다)
   turnOf = 0; // 늦게 도착한 마이크 허락을 가려낸다
 function enter(next) {
   phase = next;
@@ -313,7 +314,7 @@ async function speak() {
     }
     return shapeByHand('마이크 없이 손으로 빚어요');
   }
-  take = createTake();
+  take = createTake(free);
   enter('listen');
   say('아무 말이나 해 보세요');
 }
@@ -332,7 +333,7 @@ function hear(f) {
 const HOW = '누른 채 위로 끌어 올리고, 좌우로 폭을 바꿔 보세요';
 function shapeByHand(first) {
   hush();
-  hands = createHands();
+  hands = createHands(free);
   enter('hands');
   offer('instead', false);
   offer('finish', false);
@@ -370,21 +371,21 @@ function guide(dt) {
   pulse *= Math.exp(-dt * 9);
   if (phase === 'ask' && waited > 10) offer('instead', true);
   if (phase === 'listen') {
-    goal = rising(take.seconds, take.laid);
+    goal = rising(take.seconds, take.laid, null, 0, take.free);
     if (!take.seconds && waited > 8 && $('instead').classList.contains('away')) {
       say('조금 더 가까이에서 말해 보세요');
       offer('instead', true);
     }
   } else if (phase === 'hands') {
     hands.step(dt, performance.now() / 1000);
-    goal = rising(hands.seconds, hands.laid);
+    goal = rising(hands.seconds, hands.laid, null, 0, hands.free);
     if (hands.seconds > SHORTEST) {
       offer('finish', true);
       if (hands.seconds > 1) say('');
     } else if (waited > 2.6 && $('hint').textContent !== HOW) say(HOW);
   } else if (phase === 'tidy') {
     grown.u = Math.min(1, grown.u + dt / 1.2);
-    goal = rising(grown.t, grown.laid, grown.to, grown.u);
+    goal = rising(grown.t, grown.laid, grown.to, grown.u, grown.to.free);
     if (grown.u === 1 && waited > 1.5) {
       goal = grown.to;
       from = copy(now);
@@ -395,6 +396,13 @@ function guide(dt) {
   } else return false;
   return true;
 }
+const degrees = document.querySelectorAll('#free button');
+degrees.forEach((b, i) => {
+  b.onclick = () => {
+    free = i === 1;
+    degrees.forEach((o, k) => o.setAttribute('aria-pressed', k === i));
+  };
+});
 $('speak').onclick = speak;
 $('redo').onclick = $('anew').onclick = renew;
 $('touch').onclick = $('instead').onclick = () => shapeByHand();

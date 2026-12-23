@@ -1,6 +1,6 @@
 // 만든 소리로 분석을 검사한다. 브라우저 없이 몇 초: npm test
 import { createEar, createTake, HOP, mend, SHORTEST, voiceOf } from '../src/listen.js';
-import { random, rising, ROWS, section, vessel, voiceFromWidths } from '../src/shape.js';
+import { FREE, PARTS, POINTS, random, rising, ROWS, section, vessel, voiceFromWidths } from '../src/shape.js';
 
 let failed = 0;
 const ok = (name, value, note = '') => {
@@ -154,6 +154,52 @@ ok(
   let off = 0;
   for (let i = 40; i < 118; i++) off = Math.max(off, Math.abs(s.R[i] / 5.7 - want[Math.round((i / 127) * 47)]));
   ok('손으로 정한 폭이 그대로 그릇이 됨', off < 0.12, off.toFixed(3));
+}
+/* ---------- 자유도 '상' ---------- */
+{
+  const bad = [];
+  let moved = 0,
+    thin = 9,
+    kept = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const rnd = random(seed * 131),
+      t = 0.4 + rnd() * 11.6,
+      laid = [];
+    let q = 1,
+      want = 1;
+    for (let i = 0; i < t / HOP; i++) {
+      if (rnd() < 0.05) want = FREE.min + rnd() * (FREE.max - FREE.min); // 아무렇게나 확확 바꾼다
+      laid.push([(q += (want - q) * 0.4), rnd(), rnd()]);
+    }
+    const frames = laid.map(() => ({ db: -20 - rnd() * 20, pitch: rnd() < 0.7 ? 45 + rnd() * 20 : null, clarity: 0.9, hiss: rnd() * 0.3 }));
+    const to = vessel(voiceOf({ frames, laid, free: true })),
+      seen = rising(laid.length * HOP, laid, null, 0, true);
+    moved = Math.max(moved, seen.R.reduce((s, r, i) => s + Math.abs(r - to.R[i]), 0) / ROWS, Math.abs(seen.H - to.H));
+    kept = Math.max(kept, Math.max(...to.R) - Math.min(...to.R));
+    for (const s of [seen, to, rising(laid.length * HOP, laid, to, 0.5, true), rising(laid.length * HOP, laid, to, 1, true)]) {
+      const c = section(s, 0),
+        out = PARTS.foot + PARTS.outer;
+      if (![...c.r, ...c.y, ...c.nr, ...c.ny].every(Number.isFinite) || Math.min(...c.r) < -1e-6) bad.push(seed);
+      // 안쪽 벽의 점마다 바깥벽까지의 가장 짧은 거리
+      for (let k = out + PARTS.lip + 2; k < POINTS; k += 2) {
+        let near = 9;
+        for (let i = 1; i < out; i++) near = Math.min(near, Math.hypot(c.r[i] - c.r[k], c.y[i] - c.y[k]));
+        thin = Math.min(thin, near);
+        const i = s.R.findIndex((_, n) => 0.75 + (n * (s.H - 0.75)) / (ROWS - 1) >= c.y[k]);
+        if (i > 0 && c.r[k] > Math.max(s.R[i], s.R[i - 1])) bad.push(`${seed}뚫림`);
+      }
+    }
+  }
+  ok(
+    '자유도 상: 아무렇게나 빚은 120개도 벽이 찢어지거나 뚫리지 않음',
+    !bad.length && thin > 0.2,
+    `${[...new Set(bad)].slice(0, 6)} 가장 얇은 곳 ${thin.toFixed(2)}cm`,
+  );
+  ok(
+    '자유도 상: 빚은 모양이 거의 그대로 남음',
+    moved < 0.35,
+    `평균 차이가 가장 큰 것도 ${moved.toFixed(2)}cm, 굴곡은 최대 ${kept.toFixed(1)}cm`,
+  );
 }
 console.log(failed ? `${failed}개 실패` : '모두 통과');
 process.exitCode = failed ? 1 : 0;

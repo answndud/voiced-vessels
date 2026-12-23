@@ -102,7 +102,7 @@ const potBox = () => {
 
 const PHASE = name => `app.state().phase === '${name}'`;
 const texts = () =>
-  [...document.querySelectorAll('main > .shown :is(h1, p, button, a)')]
+  [...document.querySelectorAll('main > .shown :is(h1, p, button, a, span)')]
     .filter(e => !e.classList.contains('away') && e.offsetWidth && e.textContent.trim())
     .map(e => {
       const r = e.getBoundingClientRect();
@@ -331,6 +331,40 @@ async function byHand() {
   await page.close();
 }
 
+// 같은 거친 손동작을 자유도 하와 상으로 빚어, 끝난 뒤 모양이 얼마나 달라지는지 견준다
+async function freedom() {
+  const page = await open('', 700, 450);
+  const change = [];
+  for (const name of ['하', '상']) {
+    await page.click(`#free button:text-is("${name}")`);
+    await page.click('#touch');
+    await page.waitForFunction(PHASE('hands'));
+    await page.mouse.move(300, 330);
+    await page.mouse.down();
+    for (let i = 0; i < 70; i++) {
+      await page.mouse.move(300 + 45 * Math.sin(i / 4), 330 - i * 3);
+      await page.waitForTimeout(10);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    const before = await page.evaluate('[...app.now.R]');
+    await page.click('#finish');
+    await page.waitForFunction(PHASE('done'), null, { timeout: 8000 });
+    await page.evaluate(() => app.step(3));
+    const after = await page.evaluate('[...app.now.R]');
+    change.push(before.reduce((s, r, i) => s + Math.abs(r - after[i]), 0) / before.length);
+    await page.click('#redo');
+    await page.evaluate(() => app.step(4));
+    ok(`자유도 ${name}: 다시 빚어도 고른 것이 남음`, (await page.textContent('#free [aria-pressed=true]')) === name);
+  }
+  ok(
+    '자유도 상은 빚은 모양이 그대로 남고, 하는 다듬어짐',
+    change[1] < 0.2 && change[0] > change[1] * 2,
+    change.map(c => `${c.toFixed(2)}cm`).join(' / '),
+  );
+  await page.close();
+}
+
 // 답이 없는 허락 창, 늦게 온 허락, 조용한 사람, 탭 이동
 async function waiting() {
   const page = await open('', 700, 450, {
@@ -412,7 +446,7 @@ async function trouble() {
 const guard = f => f.catch(e => ok(e.message.split('\n')[0], false));
 await Promise.all([guard(layout(1440, 900)), guard(layout(390, 844)), guard(layout(375, 667))]);
 await Promise.all([guard(byVoice()), guard(byHand())]);
-await Promise.all([guard(waiting()), guard(trouble())]);
+await Promise.all([guard(waiting()), guard(trouble()), guard(freedom())]);
 await guard(delay()); // 시간을 재는 것은 혼자
 await browser.close();
 server.close();

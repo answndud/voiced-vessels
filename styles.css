@@ -126,6 +126,29 @@ p {
   opacity: 0;
   visibility: hidden;
 }
+#free {
+  display: flex;
+  align-items: center;
+  font-size: 16px;
+}
+#free button {
+  position: relative;
+  min-width: 44px;
+}
+#free button::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 9px;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+#free button[aria-pressed='true']::after {
+  transform: none;
+}
 .small {
   font-size: 14px;
 }
@@ -171,7 +194,8 @@ p {
   main {
     left: 67.5%;
     top: 50%;
-    transform: translateY(-54%);
+    transform: translateY(-62%);
+    color: #221910;
   }
   .acts {
     margin: 26px 0 6px;

@@ -1,6 +1,6 @@
 // 소리 → 값. 분석은 순수 계산이라 Node에서도 돈다. 마이크를 만지는 것은 맨 아래 openMic뿐이다.
 // 소리 표본은 분석하는 자리에서 덮어써 버리고, 어디에도 저장하거나 보내지 않는다.
-import { CELLS, LONGEST, riseAt, secondsFor } from './shape.js';
+import { CELLS, freeWidth, keepWidths, LONGEST, riseAt, secondsFor } from './shape.js';
 
 export const HOP = 0.02;
 export const SHORTEST = 0.4; // 이보다 짧으면 끝내지 않고 기다린다. 명세의 0.8초로는 "안녕"이 끝나지 않는다
@@ -113,7 +113,7 @@ export function createEar(rate) {
 }
 
 /* ---------- 말하는 동안: 소리 난 순간만 이어 붙인다 ---------- */
-export function createTake() {
+export function createTake(free = false) {
   const frames = [],
     pauses = [], // 숨을 쉰 자리(칸 번호)
     laid = [], // 그때그때 정한 폭. 한번 정하면 바꾸지 않아 이미 올라간 벽이 흔들리지 않는다
@@ -135,11 +135,14 @@ export function createTake() {
       up = f.pitch - at(pitches.slice(-250), 0.5);
       if (Math.abs(up) > 10) up -= 12 * Math.sign(up); // 옥타브를 잘못 짚은 값
     }
-    calm = mix(calm, clamp(1 + 1.1 * (loud - 0.5) - 0.045 * up, 0.5, 1.6), 0.24);
+    calm = free
+      ? mix(calm, freeWidth(loud, clamp(up, -8, 8)), 0.42)
+      : mix(calm, clamp(1 + 1.1 * (loud - 0.5) - 0.045 * up, 0.5, 1.6), 0.24);
     frames.push(f);
     laid.push([calm, f.pitch === null ? Math.max(f.hiss, 0.5) : f.hiss * 0.5]);
   }
   return {
+    free,
     frames,
     pauses,
     laid,
@@ -197,7 +200,7 @@ export function mend(pitch) {
     return Math.abs(p - middle) > 9 || Math.abs(p - usual) > 19 ? null : p;
   });
 }
-export function voiceOf({ frames, pauses = [] }) {
+export function voiceOf({ frames, pauses = [], laid = [], free = false }) {
   const count = Math.max(1, frames.length),
     seconds = Math.min(LONGEST, count * HOP);
   const db = frames.map(f => f.db),
@@ -257,7 +260,7 @@ export function voiceOf({ frames, pauses = [] }) {
       }
       return w ? s / w : null;
     });
-  const out = {
+  let out = {
     seconds: secondsFor(seconds),
     pitch: cells(pitch, true),
     loud: cells(loud).map(v => v ?? 0.5),
@@ -265,9 +268,18 @@ export function voiceOf({ frames, pauses = [] }) {
     wobble: smooth(cells(wobble).map(v => v ?? 0), 1.2), // prettier-ignore
     marks: pauses.map(p => riseAt(p / count)).filter(h => h > 0.06 && h < 0.94),
   };
+  if (free) out = keepWidths(out, cellsOf(laid, 0));
   out.seed = seedOf(out);
   return out;
 }
+// 시간순으로 쌓은 값 → 높이 48칸. 칸 한가운데의 값
+export const cellsOf = (laid, k) =>
+  Array.from({ length: CELLS }, (_, i) => {
+    const x = riseAt.back((i + 0.5) / CELLS) * (laid.length - 1),
+      j = Math.floor(x),
+      b = laid[Math.min(j + 1, laid.length - 1)];
+    return laid[j][k] + (b[k] - laid[j][k]) * (x - j);
+  });
 // 같은 자료는 같은 씨앗값
 export function seedOf(v) {
   let h = 2166136261;

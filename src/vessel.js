@@ -37,7 +37,7 @@ export function createVessel(U, small) {
         // 떨림은 벽을 감고 오르는 물결이 된다
         const float K=6.2832/2.5; float ph=y*K+A, wave=b.z*sin(ph), slope=b.z*K*cos(ph), side=b.z*cos(ph)/max(r,1.);
         float egg=1.+smoothstep(0.,.3,b.y)*(lean.x*cos(2.*A+lean.y)+lean.z*cos(3.*A+lean.w));
-        r=r*egg+wave; y+=b.y*b.y*.10*cos(A+lean.y)*step(.01,r);
+        r=r*egg+wave; y+=b.y*b.y*(.10+9.*max(0.,lean.x-.007))*cos(A+lean.y)*step(.01,r);
         n=normalize(vec2(n.x,n.y-slope*n.x)); vec2 d=vec2(cos(th),sin(th)); float nt=-side*n.x;
         vN=normalize(vec3(d.x*n.x-d.y*nt,n.y,d.y*n.x+d.x*nt)); vP=vec3(d.x*r,y,d.y*r); vTh=A; vA=b; vB=vec4(c.xyz,float(i)>${(INNER + 0.5).toFixed(1)}?1.:0.);
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
